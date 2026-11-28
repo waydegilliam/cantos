@@ -1,0 +1,26 @@
+id: github-actions-pinned-by-sha
+language: yaml
+severity: error
+message: "Pin actions to a full commit SHA with its version as a comment: `uses: owner/repo@<sha> # v1.2.3`."
+note:
+    "Tags can be moved, a commit SHA cannot. The version comment records which release the SHA is. Local actions and
+    workflows (`./...`) are exempt."
+files:
+    - ".github/workflows/*.yml"
+    - ".github/workflows/*.yaml"
+    - ".github/actions/**/action.yml"
+    - ".github/actions/**/action.yaml"
+rule:
+    pattern: "uses: $REF"
+    not:
+        any:
+            - has:
+                  field: value
+                  regex: ^\./
+            - all:
+                  - has:
+                        field: value
+                        regex: ^[^@\s]+@[0-9a-f]{40}$
+                  - precedes:
+                        kind: comment
+                        regex: '^# v?\d+\.\d+\.\d+$'

@@ -1,0 +1,35 @@
+packages:
+    - apps/*
+    - packages/*
+
+minimumReleaseAge: 10080
+saveExact: true
+engineStrict: true
+updateNotifier: false
+resolutionMode: highest
+preferWorkspacePackages: true
+dedupePeerDependents: true
+dedupeDirectDeps: true
+
+catalog:
+    class-variance-authority: 0.7.1
+    clsx: 2.1.1
+    react: 19.3.1
+    react-dom: 19.3.1
+    tailwind-merge: 3.7.1
+    tailwindcss: 4.3.5
+
+catalogs:
+    dev:
+        "@tailwindcss/vite": 4.3.5
+        "@types/node": 26.6.6
+        "@types/react": 19.3.0
+        "@types/react-dom": 19.3.0
+
+allowBuilds:
+    "@tailwindcss/oxide": true
+    esbuild: true
+
+overrides:
+    react: 19.3.1
+    react-dom: 19.3.1

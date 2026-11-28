@@ -1,0 +1,33 @@
+{
+	"$schema": "../../node_modules/oxfmt/configuration_schema.json",
+	"printWidth": 120,
+	"proseWrap": "always",
+	"tabWidth": 4,
+	"useTabs": true,
+	"trailingComma": "none",
+	"singleQuote": false,
+	"semi": false,
+	"sortPackageJson": false,
+	"ignorePatterns": ["**/pnpm-lock.yaml", "**/.config/mise/mise.lock", "**/dist"],
+	"sortImports": {
+		"groups": [
+			["side_effect_style", "style"],
+			["builtin", "external"],
+			"cantos",
+			"internal",
+			["parent", "sibling", "index"],
+			"unknown"
+		],
+		"customGroups": [
+			{
+				"groupName": "cantos",
+				"elementNamePattern": ["@cantos/**"]
+			}
+		],
+		"internalPattern": ["@/"],
+		"newlinesBetween": true
+	},
+	"sortTailwindcss": {
+		"functions": ["cn", "cva"]
+	}
+}

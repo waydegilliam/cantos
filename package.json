@@ -1,0 +1,33 @@
+{
+	"name": "cantos",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"test": "vitest run --config .config/vitest/vitest.config.ts",
+		"test:watch": "vitest --config .config/vitest/vitest.config.ts"
+	},
+	"engines": {
+		"node": "v26.13.1",
+		"pnpm": "12.23.0"
+	},
+	"packageManager": "pnpm@12.23.0",
+	"devDependencies": {
+		"@testing-library/jest-dom": "8.0.0",
+		"@testing-library/react": "16.3.3",
+		"@testing-library/user-event": "14.6.13",
+		"@types/node": "catalog:dev",
+		"@types/react": "catalog:dev",
+		"@types/react-dom": "catalog:dev",
+		"@vitejs/plugin-react": "6.3.0",
+		"eslint-plugin-better-tailwindcss": "4.11.0",
+		"jsdom": "31.0.1",
+		"oxfmt": "0.79.0",
+		"oxlint": "1.94.0",
+		"oxlint-tsgolint": "7.0.2007",
+		"react": "catalog:",
+		"react-dom": "catalog:",
+		"typescript": "7.0.2",
+		"vite": "8.3.8",
+		"vitest": "5.1.1"
+	}
+}

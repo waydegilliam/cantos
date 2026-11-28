@@ -1,0 +1,15 @@
+{
+	"compilerOptions": {
+		"strict": true,
+		"jsx": "react-jsx",
+		"moduleResolution": "Bundler",
+		"module": "ESNext",
+		"target": "ES2022",
+		"skipLibCheck": true,
+		"strictNullChecks": true,
+		"noUncheckedIndexedAccess": true,
+		"types": ["node"]
+	},
+	"references": [],
+	"include": [".config/vitest/**/*.ts"]
+}

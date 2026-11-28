@@ -1,0 +1,115 @@
+id: typescript-classname-suffix
+language: typescript
+severity: warning
+message: Name CSS class variables and props with the `className` suffix, e.g. `containerClassName`.
+note:
+    "Collections may use the `classNames` suffix. Destructured bindings are checked when aliasing a `className` or
+    `classNames` property. Rename external bindings with `const { cls: rootClassName } = props`."
+utils:
+    bad-class-ident:
+        regex: "^(?:cls|classes|classname)$|^[a-z][a-zA-Z0-9]*(?:Class|Classes|Cls|Classname)$"
+    string-type-annotation:
+        any:
+            - has:
+                  kind: predefined_type
+                  regex: ^string$
+            - has:
+                  kind: union_type
+                  has:
+                      kind: predefined_type
+                      regex: ^string$
+            - has:
+                  kind: array_type
+                  has:
+                      kind: predefined_type
+                      regex: ^string$
+    class-string-value:
+        any:
+            - kind: string
+            - kind: template_string
+            - all:
+                  - kind: call_expression
+                  - has:
+                        field: function
+                        regex: ^(?:cn|clsx|classnames|classNames|cx|twMerge|twJoin)$
+            - all:
+                  - kind: ternary_expression
+                  - has:
+                        any:
+                            - kind: string
+                            - kind: template_string
+            # aliases or derivations of an existing className value,
+            # e.g. `className?.match(...) ?? []`, `className?.replaceAll(...).trim()`
+            - kind: identifier
+              regex: "^(?:className|[a-z][a-zA-Z0-9]*ClassName)$"
+            - all:
+                  - any:
+                        - kind: call_expression
+                        - kind: binary_expression
+                  - has:
+                        stopBy: end
+                        kind: identifier
+                        regex: "^(?:className|[a-z][a-zA-Z0-9]*ClassName)$"
+            # calls to class-returning helpers, e.g. `getColorClass(...)`
+            - all:
+                  - kind: call_expression
+                  - has:
+                        field: function
+                        regex: "(?:Class|Classes|ClassName|ClassNames)$"
+            # subscript of an inline map of class strings, e.g. `{ 1: "text-2xl" }[level]`
+            - all:
+                  - kind: subscript_expression
+                  - has:
+                        field: object
+                        kind: object
+                        has:
+                            kind: pair
+                            has:
+                                field: value
+                                any:
+                                    - kind: string
+                                    - kind: template_string
+rule:
+    any:
+        - all:
+              - kind: variable_declarator
+              - has:
+                    field: name
+                    kind: identifier
+                    matches: bad-class-ident
+              - any:
+                    - has:
+                          field: value
+                          matches: class-string-value
+                    - has:
+                          field: type
+                          matches: string-type-annotation
+        - all:
+              - any:
+                    - kind: required_parameter
+                    - kind: optional_parameter
+              - has:
+                    field: pattern
+                    kind: identifier
+                    matches: bad-class-ident
+              - has:
+                    field: type
+                    matches: string-type-annotation
+        - all:
+              - kind: property_signature
+              - has:
+                    field: name
+                    kind: property_identifier
+                    matches: bad-class-ident
+              - has:
+                    field: type
+                    matches: string-type-annotation
+        - all:
+              - kind: pair_pattern
+              - has:
+                    field: key
+                    regex: "^(?:classNames?|[a-z][a-zA-Z0-9]*ClassNames?)$"
+              - has:
+                    field: value
+                    kind: identifier
+                    matches: bad-class-ident

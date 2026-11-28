@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+#MISE description="Type check TypeScript projects"
+#USAGE flag "-f --force" help="Ignore cache and force a full rebuild"
+
+set -euo pipefail
+
+tsc_project_args=(--noEmit)
+if [[ "${usage_force:-}" == "true" ]]; then
+  tsc_project_args+=(--force)
+fi
+
+pids=()
+for tsconfig in apps/*/tsconfig.json packages/*/tsconfig.json tsconfig.json; do
+  if [[ -f "$tsconfig" ]]; then
+    pnpm exec tsc "${tsc_project_args[@]}" -p "$tsconfig" &
+    pids+=($!)
+  fi
+done
+
+status=0
+for pid in "${pids[@]}"; do
+  wait "$pid" || status=1
+done
+exit "$status"

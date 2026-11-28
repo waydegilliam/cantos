@@ -1,0 +1,66 @@
+min_version = "2026.10.10"
+monorepo_root = true
+
+[monorepo]
+config_roots = ["apps/*", "packages/*"]
+lockfile = false
+
+[tools]
+ast-grep = "0.51.3"
+gh = "2.106.0"
+node = "26.13.1"
+pnpm = "12.23.0"
+
+[settings]
+experimental = true
+lockfile = true
+lockfile_platforms = ["linux-x64", "linux-x64-musl", "linux-arm64", "linux-arm64-musl", "macos-x64", "macos-arm64"]
+log_level = "error"
+activate_aggressive = true
+task.quiet = true
+
+[env]
+BUILD_ENV = "development"
+
+[deps.pnpm]
+auto = true
+
+[tasks.lint]
+description = "Run all linters (read-only)"
+depends = ["lint:oxlint", "lint:oxfmt", "lint:ast-grep"]
+
+[tasks."lint:oxlint"]
+description = "Lint and type-check TypeScript/JavaScript with oxlint"
+run = "pnpm exec oxlint -c .config/oxlint/config.json --format stylish ."
+
+[tasks."lint:oxfmt"]
+description = "Check formatting with oxfmt"
+run = "pnpm exec oxfmt -c .config/oxfmt/config.json --list-different ."
+
+[tasks."lint:ast-grep"]
+description = "Lint repo-wide patterns with ast-grep"
+run = "ast-grep scan --config .config/ast-grep/sgconfig.yml --no-ignore hidden --error ."
+
+[tasks.format]
+description = "Run all formatters and autofixes"
+run = [{ task = "format:oxlint" }, { task = "format:oxfmt" }]
+
+[tasks."format:oxlint"]
+description = "Apply oxlint autofixes and verify lint + types"
+run = "pnpm exec oxlint -c .config/oxlint/config.json --format stylish --fix ."
+
+[tasks."format:oxfmt"]
+description = "Format files with oxfmt"
+run = "pnpm exec oxfmt -c .config/oxfmt/config.json --write . | sed '/^Finished in /d'"
+
+[tasks.typecheck]
+description = "Run standalone TypeScript compiler checks"
+depends = ["typecheck:tsc"]
+
+[tasks.test]
+description = "Run all tests"
+run = "pnpm run test"
+
+[tasks.quality]
+description = "Run formatters, autofixes, type-aware lint, and ast-grep"
+run = [{ task = "format" }, { task = "lint:ast-grep" }]
