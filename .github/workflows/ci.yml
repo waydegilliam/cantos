@@ -1,0 +1,70 @@
+name: CI
+
+on:
+    push:
+        branches: [master, main]
+    pull_request:
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+    contents: read
+
+jobs:
+    typescript:
+        name: TypeScript
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+            - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+
+            - name: Install dependencies
+              run: pnpm install --frozen-lockfile
+
+            - name: Lint (oxlint)
+              run: mise run lint:oxlint
+
+            - name: Format check (oxfmt)
+              run: mise run lint:oxfmt
+
+            - name: Pattern lint (ast-grep)
+              run: mise run lint:ast-grep
+
+            - name: Typecheck (tsc)
+              run: mise run typecheck:tsc
+
+            - name: Test (vitest)
+              run: mise run test:vitest
+
+            - name: Build web app
+              run: pnpm --filter @cantos/web build
+
+    swift:
+        name: Swift (macOS)
+        runs-on: macos-15
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+            - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+
+            - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: apps/macos/.build
+                  key:
+                      swift-${{ runner.os }}-${{ hashFiles('apps/macos/Package.swift', 'apps/macos/Package.resolved') }}
+                  restore-keys: |
+                      swift-${{ runner.os }}-
+
+            - name: Format and style lint (swift format)
+              run: mise run lint:swift-format
+
+            - name: Build with warnings as errors
+              run: mise run typecheck:swift
+
+            - name: Package Cantos.app
+              run: |
+                  pnpm install --frozen-lockfile
+                  mise run //apps/macos:build

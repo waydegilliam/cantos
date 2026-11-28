@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+#MISE description="Check Swift formatting and style lint with swift format"
+
+set -euo pipefail
+
+config=".config/swift-format/config.json"
+
+targets=()
+for pkg in apps/*/Package.swift packages/*/Package.swift; do
+	if [[ -f "$pkg" ]]; then
+		dir="$(dirname "$pkg")"
+		targets+=("$pkg")
+		[[ -d "$dir/Sources" ]] && targets+=("$dir/Sources")
+		[[ -d "$dir/Tests" ]] && targets+=("$dir/Tests")
+	fi
+done
+
+if [[ ${#targets[@]} -eq 0 ]]; then
+	exit 0
+fi
+
+status=0
+
+# Check formatting diffs (swift format does not have a --check flag yet; diff against formatted output)
+while IFS= read -r -d '' file; do
+	if ! diff -u "$file" <(swift format format --configuration "$config" "$file") >/dev/null; then
+		echo "Formatting mismatch: $file" >&2
+		status=1
+	fi
+done < <(find "${targets[@]}" -type f -name '*.swift' -print0)
+
+# Run Apple's built-in style linter in strict mode (treats warnings as errors)
+if ! swift format lint --strict --recursive --configuration "$config" "${targets[@]}"; then
+	status=1
+fi
+
+exit "$status"

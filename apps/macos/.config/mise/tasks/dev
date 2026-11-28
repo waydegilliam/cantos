@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+#MISE description="Run Vite dev server and launch the Swift macOS shell"
+
+set -euo pipefail
+
+pnpm --filter @cantos/web dev &
+VITE_PID=$!
+trap 'kill "$VITE_PID" 2>/dev/null || true' EXIT
+
+for _ in $(seq 1 50); do
+	if curl -sf http://localhost:5173 >/dev/null 2>&1; then
+		break
+	fi
+	sleep 0.2
+done
+
+CANTOS_WEB_URL=http://localhost:5173 swift run Cantos

@@ -10,6 +10,10 @@ node_modules
 dist
 release
 tsconfig.tsbuildinfo
+.build
+.swiftpm
+apps/macos/build
+*.app
 
 .env
 *.env

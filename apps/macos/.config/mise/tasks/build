@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+#MISE description="Build web assets, Swift shell, and Cantos.app bundle"
+
+set -euo pipefail
+
+MACOS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+REPO_ROOT="$(cd "$MACOS_DIR/../.." && pwd)"
+WEB_DIST="$REPO_ROOT/apps/web/dist"
+APP_BUNDLE="$MACOS_DIR/build/Cantos.app"
+CONFIG="${1:-debug}"
+
+pnpm --filter @cantos/web build
+swift build --package-path "$MACOS_DIR" -c "$CONFIG"
+
+if [[ ! -f "$WEB_DIST/index.html" ]]; then
+	echo "Missing $WEB_DIST/index.html." >&2
+	exit 1
+fi
+
+BIN_DIR="$(swift build --package-path "$MACOS_DIR" -c "$CONFIG" --show-bin-path)"
+BIN_PATH="$BIN_DIR/Cantos"
+
+if [[ ! -x "$BIN_PATH" ]]; then
+	echo "Missing built executable at $BIN_PATH." >&2
+	exit 1
+fi
+
+rm -rf "$APP_BUNDLE"
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/WebDist"
+
+cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/Cantos"
+cp -R "$WEB_DIST/." "$APP_BUNDLE/Contents/Resources/WebDist/"
+
+cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>Cantos</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.cantoslabs.cantos</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Cantos</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>15.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+</dict>
+</plist>
+PLIST
+
+echo "Packaged $APP_BUNDLE"

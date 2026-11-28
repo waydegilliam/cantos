@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#MISE description="Type-check and compile Swift packages with warnings as errors"
+
+set -euo pipefail
+
+for pkg in apps/*/Package.swift packages/*/Package.swift; do
+	if [[ -f "$pkg" ]]; then
+		swift build --package-path "$(dirname "$pkg")" -Xswiftc -warnings-as-errors
+	fi
+done

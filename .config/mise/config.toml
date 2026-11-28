@@ -27,7 +27,7 @@ auto = true
 
 [tasks.lint]
 description = "Run all linters (read-only)"
-depends = ["lint:oxlint", "lint:oxfmt", "lint:ast-grep"]
+depends = ["lint:oxlint", "lint:oxfmt", "lint:ast-grep", "lint:swift-format"]
 
 [tasks."lint:oxlint"]
 description = "Lint and type-check TypeScript/JavaScript with oxlint"
@@ -43,7 +43,7 @@ run = "ast-grep scan --config .config/ast-grep/sgconfig.yml --no-ignore hidden -
 
 [tasks.format]
 description = "Run all formatters and autofixes"
-run = [{ task = "format:oxlint" }, { task = "format:oxfmt" }]
+run = [{ task = "format:oxlint" }, { task = "format:oxfmt" }, { task = "format:swift" }]
 
 [tasks."format:oxlint"]
 description = "Apply oxlint autofixes and verify lint + types"
@@ -54,13 +54,17 @@ description = "Format files with oxfmt"
 run = "pnpm exec oxfmt -c .config/oxfmt/config.json --write . | sed '/^Finished in /d'"
 
 [tasks.typecheck]
-description = "Run standalone TypeScript compiler checks"
-depends = ["typecheck:tsc"]
+description = "Run standalone compiler checks"
+depends = ["typecheck:tsc", "typecheck:swift"]
 
 [tasks.test]
 description = "Run all tests"
+depends = ["test:vitest"]
+
+[tasks."test:vitest"]
+description = "Run TypeScript unit tests with Vitest"
 run = "pnpm run test"
 
 [tasks.quality]
 description = "Run formatters, autofixes, type-aware lint, and ast-grep"
-run = [{ task = "format" }, { task = "lint:ast-grep" }]
+run = [{ task = "format" }, { task = "lint:ast-grep" }, { task = "lint:swift-format" }]

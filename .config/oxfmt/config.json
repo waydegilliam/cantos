@@ -8,7 +8,7 @@
 	"singleQuote": false,
 	"semi": false,
 	"sortPackageJson": false,
-	"ignorePatterns": ["**/pnpm-lock.yaml", "**/.config/mise/mise.lock", "**/dist"],
+	"ignorePatterns": ["**/pnpm-lock.yaml", "**/.config/mise/mise.lock", "**/.build/**", "**/*.app/**", "**/dist"],
 	"sortImports": {
 		"groups": [
 			["side_effect_style", "style"],

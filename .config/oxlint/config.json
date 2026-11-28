@@ -30,7 +30,15 @@
 			"rootFontSize": 16
 		}
 	},
-	"ignorePatterns": ["**/.claude/worktrees/**", "**/.nitro/**", "**/.output/**", "**/.tanstack/**", "**/dist/**"],
+	"ignorePatterns": [
+		"**/.build/**",
+		"**/.claude/worktrees/**",
+		"**/.nitro/**",
+		"**/.output/**",
+		"**/.tanstack/**",
+		"**/*.app/**",
+		"**/dist/**"
+	],
 	"rules": {
 		"sort-imports": "off",
 		"one-var": "off",
