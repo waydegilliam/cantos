@@ -1,12 +1,6 @@
-import type {
-	ControlEntry,
-	HarnessId,
-	PromotedToolKind,
-	ResponsePart,
-	ThreadItem,
-	TurnRequest,
-	TurnResponse
-} from "./schema.ts"
+import type { HarnessId } from "./schemas/harness.ts"
+import type { ControlEntry, ThreadItem, TurnRequest, TurnResponse } from "./schemas/items.ts"
+import type { PromotedToolKind, ResponsePart } from "./schemas/parts.ts"
 
 /** Tool call combined with its matching tool return and live progress chunks. */
 interface PairedToolCall {

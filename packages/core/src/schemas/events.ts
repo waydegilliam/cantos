@@ -1,13 +1,8 @@
 import { z } from "zod"
 
-import {
-	HarnessIdSchema,
-	ResponsePartSchema,
-	TerminalRunStateSchema,
-	ThreadItemSchema,
-	TurnRequestSchema,
-	TurnUsageSchema
-} from "./schema.ts"
+import { HarnessIdSchema, TerminalRunStateSchema, TurnUsageSchema } from "./harness.ts"
+import { ThreadItemSchema, TurnRequestSchema } from "./items.ts"
+import { ResponsePartSchema } from "./parts.ts"
 
 const PartDeltaSchema = z.discriminatedUnion("deltaKind", [
 	z.object({ deltaKind: z.literal("text"), text: z.string() }),

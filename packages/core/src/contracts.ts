@@ -1,5 +1,6 @@
-import type { ExecutionTier, HarnessId, TurnRequest } from "./schema.ts"
-import type { ControlSignal, TurnStreamEvent } from "./stream-schema.ts"
+import type { ControlSignal, TurnStreamEvent } from "./schemas/events.ts"
+import type { ExecutionTier, HarnessId } from "./schemas/harness.ts"
+import type { TurnRequest } from "./schemas/items.ts"
 
 /** Ephemeral stream event paired with its bus-assigned cursor ID. */
 interface StreamEventEnvelope {
