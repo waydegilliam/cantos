@@ -28,6 +28,10 @@ const projects: TestProjectConfiguration[] = [
 		root: "packages/core"
 	}),
 	definePackageProject({
+		name: "server",
+		root: "services/server"
+	}),
+	definePackageProject({
 		name: "web",
 		root: "apps/web"
 	})

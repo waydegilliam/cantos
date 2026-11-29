@@ -1,0 +1,39 @@
+name: cantos
+
+services:
+    postgres:
+        container_name: cantos-postgres
+        image: postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+        ports:
+            - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+        environment:
+            POSTGRES_USER: ${POSTGRES_USER:-cantos}
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cantos}
+            POSTGRES_DB: ${POSTGRES_DB:-cantos}
+        volumes:
+            - postgres-data:/var/lib/postgresql
+        healthcheck:
+            test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+            interval: 5s
+            timeout: 5s
+            retries: 5
+            start_period: 30s
+
+    valkey:
+        container_name: cantos-valkey
+        image: valkey/valkey:9.2.1-alpine@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
+        command: ["valkey-server", "--appendonly", "yes"]
+        ports:
+            - "127.0.0.1:${VALKEY_PORT:-6379}:6379"
+        volumes:
+            - valkey-data:/data
+        healthcheck:
+            test: ["CMD", "valkey-cli", "ping"]
+            interval: 5s
+            timeout: 5s
+            retries: 5
+            start_period: 30s
+
+volumes:
+    postgres-data:
+    valkey-data:

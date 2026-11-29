@@ -1,0 +1,36 @@
+{
+	"name": "@cantos/server",
+	"private": true,
+	"type": "module",
+	"imports": {
+		"#/*": "./src/*"
+	},
+	"scripts": {
+		"dev": "node --watch src/main.ts",
+		"start": "node src/main.ts",
+		"db:generate": "drizzle-kit generate",
+		"db:migrate": "node src/database/migrate.ts",
+		"db:push": "drizzle-kit push",
+		"db:setup": "node src/database/setup.ts"
+	},
+	"dependencies": {
+		"@anthropic-ai/claude-agent-sdk": "catalog:",
+		"@cantos/core": "workspace:*",
+		"@hono/node-server": "catalog:",
+		"@hono/node-ws": "catalog:",
+		"@earendil-works/pi-ai": "catalog:",
+		"@earendil-works/pi-coding-agent": "catalog:",
+		"absurd-sdk": "catalog:",
+		"drizzle-orm": "catalog:",
+		"hono": "catalog:",
+		"ioredis": "catalog:",
+		"just-bash": "catalog:",
+		"pg": "catalog:",
+		"zod": "catalog:"
+	},
+	"devDependencies": {
+		"@types/node": "catalog:dev",
+		"@types/pg": "catalog:dev",
+		"drizzle-kit": "catalog:dev"
+	}
+}
