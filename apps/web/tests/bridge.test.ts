@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { isNativeShell, openExternal, ping, setAttentionCount } from "./bridge"
+import { isNativeShell, openExternal, ping, setAttentionCount } from "@/bridge"
 
 function stubBridge(postMessage: ReturnType<typeof vi.fn>) {
 	vi.stubGlobal("webkit", {

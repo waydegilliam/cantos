@@ -118,6 +118,7 @@
 				"checkArguments": false
 			}
 		],
+		"import/no-relative-parent-imports": "error",
 		"import/no-cycle": [
 			"error",
 			{
@@ -127,7 +128,7 @@
 	},
 	"overrides": [
 		{
-			"files": ["**/.config/**/*.ts", "**/vite.config.ts"],
+			"files": ["**/.config/**/*.ts", "**/vite.config.ts", "**/services/**/*.ts", "**/packages/core/**/*.ts"],
 			"rules": {
 				"import/no-nodejs-modules": "off"
 			}

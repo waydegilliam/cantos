@@ -24,7 +24,7 @@
 				"elementNamePattern": ["@cantos/**"]
 			}
 		],
-		"internalPattern": ["@/"],
+		"internalPattern": ["@/", "#/"],
 		"newlinesBetween": true
 	},
 	"sortTailwindcss": {

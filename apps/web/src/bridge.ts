@@ -30,6 +30,7 @@ function getBridgeHandler(): WebKitMessageHandler | undefined {
 	return globalThis.webkit?.messageHandlers?.cantosBridge
 }
 
+/** Returns true when running inside the native Swift WKWebView shell. */
 function isNativeShell(): boolean {
 	return getBridgeHandler() !== undefined
 }
@@ -61,6 +62,7 @@ function invokeBridge(request: BridgeRequest): Promise<unknown> {
 	return handler.postMessage(request)
 }
 
+/** Sends a round-trip health ping to the native Swift shell. */
 async function ping(message?: string): Promise<PingResult> {
 	const result = await invokeBridge({
 		method: "ping",
@@ -72,6 +74,7 @@ async function ping(message?: string): Promise<PingResult> {
 	return result
 }
 
+/** Opens an external URL in the user's default macOS browser via the native shell. */
 async function openExternal(url: string): Promise<void> {
 	await invokeBridge({
 		method: "openExternal",
@@ -79,6 +82,7 @@ async function openExternal(url: string): Promise<void> {
 	})
 }
 
+/** Updates the macOS Dock attention badge count via the native shell. */
 async function setAttentionCount(count: number): Promise<void> {
 	await invokeBridge({
 		method: "setAttentionCount",
