@@ -1,11 +1,11 @@
-import type { ConversationItem, FunctionCallOutputItem } from "@cantos/core"
+import type { ConversationFunctionCallOutputItem, ConversationItem } from "@cantos/core"
 
 interface ChatThreadProps {
 	items: readonly ConversationItem[]
 }
 
-function indexOutputs(items: readonly ConversationItem[]): Map<string, FunctionCallOutputItem> {
-	const map = new Map<string, FunctionCallOutputItem>()
+function indexOutputs(items: readonly ConversationItem[]): Map<string, ConversationFunctionCallOutputItem> {
+	const map = new Map<string, ConversationFunctionCallOutputItem>()
 	for (const item of items) {
 		if (item.type === "function_call_output") {
 			map.set(item.call_id, item)
@@ -52,7 +52,10 @@ function ReasoningBlock({ item }: { item: Extract<ConversationItem, { type: "rea
 	)
 }
 
-function toolStatusLabel(output: FunctionCallOutputItem | undefined): { label: string; badgeClassName: string } {
+function toolStatusLabel(output: ConversationFunctionCallOutputItem | undefined): {
+	label: string
+	badgeClassName: string
+} {
 	if (output === undefined) {
 		return { label: "running", badgeClassName: "text-amber-300" }
 	}
@@ -67,7 +70,7 @@ function ToolCallCard({
 	output
 }: {
 	call: Extract<ConversationItem, { type: "function_call" }>
-	output?: FunctionCallOutputItem
+	output?: ConversationFunctionCallOutputItem
 }) {
 	const status = toolStatusLabel(output)
 
@@ -87,7 +90,7 @@ function ToolCallCard({
 	)
 }
 
-function renderItem(item: ConversationItem, outputsByCallId: ReadonlyMap<string, FunctionCallOutputItem>) {
+function renderItem(item: ConversationItem, outputsByCallId: ReadonlyMap<string, ConversationFunctionCallOutputItem>) {
 	if (item.type === "message") {
 		return <MessageBubble key={item.id} item={item} />
 	}

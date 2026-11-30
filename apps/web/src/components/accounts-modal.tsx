@@ -61,7 +61,7 @@ function AccountRow({ account, onDelete }: { account: ProviderAccount; onDelete:
 		<div className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-2 text-xs">
 			<div className="flex items-center gap-2">
 				<span className="rounded bg-zinc-800 px-1.5 py-0.5 font-medium text-zinc-200 uppercase">
-					{account.provider}
+					{account.type}
 				</span>
 				<span className="rounded bg-zinc-800/60 px-1.5 py-0.5 text-zinc-400">{account.auth_type}</span>
 				<span className="text-zinc-100">{account.label}</span>

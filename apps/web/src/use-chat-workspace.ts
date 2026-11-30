@@ -81,7 +81,7 @@ function useAccountsState() {
 			if (current !== undefined || list[0] === undefined) {
 				return current
 			}
-			setSelectedModel(DEFAULT_MODELS[list[0].provider][0])
+			setSelectedModel(DEFAULT_MODELS[list[0].type][0])
 			return list[0].id
 		})
 	}, [])
@@ -90,7 +90,7 @@ function useAccountsState() {
 		setSelectedAccountId(accountId)
 		const acct = accounts.find((item) => item.id === accountId)
 		if (acct !== undefined) {
-			setSelectedModel(DEFAULT_MODELS[acct.provider][0])
+			setSelectedModel(DEFAULT_MODELS[acct.type][0])
 		}
 	}
 
