@@ -8,13 +8,13 @@ import {
 	type ConversationItem,
 	CreateResponseRequest,
 	type HarnessAdapter,
-	type ProviderKind,
+	type Provider,
 	type VirtualToolEnvironment
 } from "@cantos/core"
 
 interface ResponsesRouteDeps {
 	store: CantosStore
-	adapters: Readonly<Record<ProviderKind, HarnessAdapter>>
+	adapters: Readonly<Record<Provider, HarnessAdapter>>
 	getVirtualEnv: (conversationId: string) => VirtualToolEnvironment
 }
 
@@ -31,7 +31,7 @@ function buildAccountCredential(account: AccountRecord, store: CantosStore): Acc
 		accessToken: account.credentials.accessToken ?? "",
 		refreshToken: account.credentials.refreshToken,
 		expiresAt: account.credentials.expiresAt,
-		externalAccountId: account.externalAccountId,
+		providerAccountId: account.providerAccountId,
 		async onTokenRefresh(updated) {
 			await store.updateAccountTokens(account.id, updated)
 		}

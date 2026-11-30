@@ -3,19 +3,19 @@ import { Hono } from "hono"
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
 
-import { type AccountSummary, ProviderKind } from "@cantos/core"
+import { Provider, type ProviderAccount } from "@cantos/core"
 import { completeClaudeSubscriptionLogin, startClaudeSubscriptionLogin } from "@cantos/harness-claude"
 import { startChatGptLogin } from "@cantos/harness-codex"
 
 const ConnectApiKey = z.object({
-	provider: ProviderKind,
+	provider: Provider,
 	label: z.string().min(1).max(120),
 	apiKey: z.string().min(1),
 	baseUrl: z.url().optional()
 })
 
 const StartOauth = z.object({
-	provider: ProviderKind,
+	provider: Provider,
 	label: z.string().min(1).max(120).optional()
 })
 
@@ -32,7 +32,7 @@ interface PendingClaudeFlow {
 	verifier: string
 	state: string
 	status: "pending" | "completed" | "failed"
-	account?: AccountSummary
+	account?: ProviderAccount
 	error?: string
 }
 
@@ -41,7 +41,7 @@ interface PendingCodexFlow {
 	mode: "loopback"
 	label: string
 	status: "pending" | "completed" | "failed"
-	account?: AccountSummary
+	account?: ProviderAccount
 	error?: string
 	cancel: () => Promise<void>
 }
@@ -65,7 +65,7 @@ function createAccountsRoutes(store: CantosStore, fetchImpl: typeof fetch = fetc
 		}
 		const account = await store.createAccount({
 			provider: parsed.data.provider,
-			authKind: "api_key",
+			authType: "api_key",
 			label: parsed.data.label,
 			credentials: {
 				kind: "api_key",
@@ -113,10 +113,10 @@ function createAccountsRoutes(store: CantosStore, fetchImpl: typeof fetch = fetc
 			.then(async (tokens) => {
 				const account = await store.createAccount({
 					provider: "codex",
-					authKind: "oauth",
+					authType: "oauth",
 					label: tokens.email ?? flow.label,
 					email: tokens.email,
-					externalAccountId: tokens.externalAccountId,
+					providerAccountId: tokens.providerAccountId,
 					credentials: {
 						kind: "oauth",
 						accessToken: tokens.accessToken,
@@ -153,7 +153,7 @@ function createAccountsRoutes(store: CantosStore, fetchImpl: typeof fetch = fetc
 			})
 			const account = await store.createAccount({
 				provider: "claude",
-				authKind: "oauth",
+				authType: "oauth",
 				label: parsed.data.label ?? flow.label,
 				credentials: {
 					kind: "oauth",
