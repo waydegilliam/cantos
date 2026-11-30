@@ -2,8 +2,12 @@ min_version = "2026.10.10"
 monorepo_root = true
 
 [monorepo]
-config_roots = ["apps/*", "packages/*"]
+config_roots = ["apps/*", "packages/*", "services/*"]
 lockfile = false
+
+[monorepo.path_aliases]
+server = "services/server"
+web = "apps/web"
 
 [tools]
 ast-grep = "0.51.3"
@@ -21,6 +25,16 @@ task.quiet = true
 
 [env]
 BUILD_ENV = "development"
+COMPOSE_PROJECT_NAME = "cantos"
+POSTGRES_HOST = "localhost"
+POSTGRES_PORT = "5432"
+POSTGRES_USER = "cantos"
+POSTGRES_PASSWORD = "cantos"
+POSTGRES_DB = "cantos"
+DATABASE_URL = { value = "postgresql://{{env.POSTGRES_USER}}:{{env.POSTGRES_PASSWORD}}@{{env.POSTGRES_HOST}}:{{env.POSTGRES_PORT}}/{{env.POSTGRES_DB}}", tools = true }
+
+[bootstrap.hooks.final]
+run = 'cd "$(git rev-parse --show-toplevel)" && mise deps && mise run docker:up && mise run postgres:migrate'
 
 [deps.pnpm]
 auto = true
@@ -68,3 +82,27 @@ run = "pnpm run test"
 [tasks.quality]
 description = "Run formatters, autofixes, type-aware lint, and ast-grep"
 run = [{ task = "format" }, { task = "lint:ast-grep" }, { task = "lint:swift-format" }]
+
+[tasks."docker:up"]
+description = "Start local Postgres container"
+shell = "bash -e -c"
+run = '''
+read -r -d '' primary < <(git worktree list --porcelain -z)
+mise exec --fresh-env --cd "${primary#worktree }" -- docker compose up -d --wait --wait-timeout 120
+'''
+
+[tasks.dev]
+description = "Start Postgres and the singleplayer server"
+run = [{ task = "docker:up" }, { task = "//server:dev" }]
+
+[tasks."postgres:migrate"]
+description = "Apply Drizzle migrations to Postgres"
+run = [{ task = "//server:postgres:migrate" }]
+
+[tasks."postgres:generate"]
+description = "Generate a new Drizzle migration"
+run = [{ task = "//server:postgres:generate" }]
+
+[tasks."postgres:push"]
+description = "Push Drizzle schema directly to Postgres"
+run = [{ task = "//server:postgres:push" }]

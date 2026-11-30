@@ -8,8 +8,9 @@
 	"scripts": {
 		"dev": "node --watch src/main.ts",
 		"start": "node src/main.ts",
-		"db:generate": "drizzle-kit generate",
-		"db:push": "drizzle-kit push"
+		"postgres:generate": "drizzle-kit generate",
+		"postgres:migrate": "drizzle-kit migrate",
+		"postgres:push": "drizzle-kit push"
 	},
 	"dependencies": {
 		"@cantos/core": "workspace:*",
