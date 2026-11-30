@@ -22,10 +22,10 @@ export {
 	ReasoningItem
 } from "./schemas/conversation-items.ts"
 export {
-	AccountAuthKind,
-	AccountSummary,
 	DEFAULT_MODELS,
 	ModelId,
-	ProviderKind,
+	Provider,
+	ProviderAccount,
+	ProviderAuthType,
 	ThinkingLevel
 } from "./schemas/provider.ts"

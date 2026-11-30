@@ -1,13 +1,13 @@
-import type { ResponseStreamEvent } from "./schemas/events.ts"
 import type { ConversationItem } from "./schemas/conversation-items.ts"
-import type { ProviderKind, ThinkingLevel } from "./schemas/provider.ts"
+import type { ResponseStreamEvent } from "./schemas/events.ts"
+import type { Provider, ThinkingLevel } from "./schemas/provider.ts"
 
 /** Rotated OAuth tokens reported back to the account store after a refresh. */
 interface RefreshedOauthTokens {
 	accessToken: string
 	refreshToken?: string
 	expiresAt?: number
-	externalAccountId?: string
+	providerAccountId?: string
 }
 
 /** Resolved per-turn provider credential supplied by the server's account store. */
@@ -22,7 +22,7 @@ type AccountCredential =
 			accessToken: string
 			refreshToken?: string
 			expiresAt?: number
-			externalAccountId?: string
+			providerAccountId?: string
 			onTokenRefresh?: (updated: RefreshedOauthTokens) => Promise<void>
 	  }
 
@@ -57,7 +57,7 @@ interface RunResponseContext {
 
 /** Emulated native harness contract streaming OpenAI Responses-API-style events. */
 interface HarnessAdapter {
-	readonly id: ProviderKind
+	readonly id: Provider
 	streamResponse: (ctx: RunResponseContext) => AsyncIterable<ResponseStreamEvent>
 }
 

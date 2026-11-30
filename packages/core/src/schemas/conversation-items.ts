@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { ProviderKind } from "./provider.ts"
+import { Provider } from "./provider.ts"
 
 const MessageContentPart = z.discriminatedUnion("type", [
 	z.object({ type: z.literal("input_text"), text: z.string() }),
@@ -9,7 +9,7 @@ const MessageContentPart = z.discriminatedUnion("type", [
 type MessageContentPart = z.infer<typeof MessageContentPart>
 
 const ModelAttributionFields = {
-	provider: ProviderKind,
+	provider: Provider,
 	account_id: z.string(),
 	model: z.string(),
 	created_at: z.number().int()
@@ -74,11 +74,4 @@ const ConversationItem = z.discriminatedUnion("type", [
 ])
 type ConversationItem = z.infer<typeof ConversationItem>
 
-export {
-	ConversationItem,
-	FunctionCallItem,
-	FunctionCallOutputItem,
-	MessageContentPart,
-	MessageItem,
-	ReasoningItem
-}
+export { ConversationItem, FunctionCallItem, FunctionCallOutputItem, MessageContentPart, MessageItem, ReasoningItem }
