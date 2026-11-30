@@ -26,8 +26,8 @@ const AccountSummary = z.object({
 type AccountSummary = z.infer<typeof AccountSummary>
 
 const DEFAULT_MODELS: Readonly<Record<ProviderKind, readonly string[]>> = {
-	claude: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-4-6", "claude-sonnet-4-6"],
-	codex: ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6-luna"]
+	claude: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+	codex: ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-luna"]
 }
 
 export { AccountAuthKind, AccountSummary, DEFAULT_MODELS, ProviderKind, ThinkingLevel }
