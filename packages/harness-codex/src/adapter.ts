@@ -8,10 +8,10 @@ import { randomUUID } from "node:crypto"
 import type {
 	ConversationItem,
 	HarnessAdapter,
+	ModelThinkingLevel,
 	ResponseStreamEvent,
 	ResponseUsage,
-	RunResponseContext,
-	ThinkingLevel
+	RunResponseContext
 } from "@cantos/core"
 import { BackgroundTaskRegistry, type RetryPolicy } from "@cantos/harness-runtime"
 
@@ -27,7 +27,7 @@ interface CodexHarnessAdapterOptions {
 	fetchImpl?: typeof fetch
 }
 
-function mapReasoningEffort(level: ThinkingLevel | undefined): string | undefined {
+function mapReasoningEffort(level: ModelThinkingLevel | undefined): string | undefined {
 	if (level === undefined || level === "none") {
 		return undefined
 	}

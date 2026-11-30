@@ -13,10 +13,10 @@ import { randomUUID } from "node:crypto"
 import type {
 	ConversationItem,
 	HarnessAdapter,
+	ModelThinkingLevel,
 	ResponseStreamEvent,
 	ResponseUsage,
-	RunResponseContext,
-	ThinkingLevel
+	RunResponseContext
 } from "@cantos/core"
 import { BackgroundTaskRegistry, type RetryPolicy } from "@cantos/harness-runtime"
 
@@ -33,7 +33,7 @@ interface ClaudeHarnessAdapterOptions {
 	fetchImpl?: typeof fetch
 }
 
-function thinkingBudgetForLevel(level: ThinkingLevel | undefined): number | undefined {
+function thinkingBudgetForLevel(level: ModelThinkingLevel | undefined): number | undefined {
 	if (level === undefined || level === "none") {
 		return undefined
 	}
