@@ -1,4 +1,4 @@
-import type { ConversationItem } from "./schemas/conversation-items.ts"
+import type { ConversationItem } from "./schemas/conversation-item.ts"
 import type { ModelThinkingLevel } from "./schemas/provider-models.ts"
 import type { Provider } from "./schemas/provider.ts"
 import type { ResponseStreamEvent } from "./schemas/response.ts"

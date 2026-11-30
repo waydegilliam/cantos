@@ -20,6 +20,6 @@ export {
 	MessageContentPart,
 	ConversationMessageItem,
 	ConversationReasoningItem
-} from "./schemas/conversation-items.ts"
+} from "./schemas/conversation-item.ts"
 export { DEFAULT_MODELS, ModelId, ModelThinkingLevel } from "./schemas/provider-models.ts"
 export { Provider, ProviderAccount, ProviderAuthType } from "./schemas/provider.ts"
