@@ -1,10 +1,10 @@
 CREATE TABLE "accounts" (
 	"id" text PRIMARY KEY NOT NULL,
 	"provider" text NOT NULL,
-	"auth_kind" text NOT NULL,
+	"auth_type" text NOT NULL,
 	"label" text NOT NULL,
 	"email" text,
-	"external_account_id" text,
+	"provider_account_id" text,
 	"credentials" jsonb NOT NULL,
 	"created_at" bigint NOT NULL,
 	"updated_at" bigint NOT NULL

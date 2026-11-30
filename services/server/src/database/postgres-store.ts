@@ -5,7 +5,7 @@ import {
 	type CantosStore,
 	type CreateAccountInput,
 	type CreateConversationInput,
-	toAccountSummary,
+	toProviderAccount,
 	type UpdateAccountTokensInput,
 	type UpdateConversationInput
 } from "#/database/store.ts"
@@ -13,23 +13,23 @@ import { asc, desc, eq, sql } from "drizzle-orm"
 import { randomUUID } from "node:crypto"
 
 import type {
-	AccountAuthKind,
-	AccountSummary,
 	Conversation,
 	ConversationDetail,
 	ConversationItem,
 	ModelId,
-	ProviderKind
+	Provider,
+	ProviderAccount,
+	ProviderAuthType
 } from "@cantos/core"
 
 function mapAccountRow(row: typeof accountsTable.$inferSelect): AccountRecord {
 	return {
 		id: row.id,
-		provider: row.provider as ProviderKind,
-		authKind: row.authKind as AccountAuthKind,
+		provider: row.provider as Provider,
+		authType: row.authType as ProviderAuthType,
 		label: row.label,
 		email: row.email ?? undefined,
-		externalAccountId: row.externalAccountId ?? undefined,
+		providerAccountId: row.providerAccountId ?? undefined,
 		credentials: row.credentials,
 		createdAt: row.createdAt,
 		updatedAt: row.updatedAt
@@ -57,9 +57,9 @@ class PostgresStore implements CantosStore {
 		this.#db = db
 	}
 
-	async listAccounts(): Promise<AccountSummary[]> {
+	async listAccounts(): Promise<ProviderAccount[]> {
 		const rows = await this.#db.select().from(accountsTable).orderBy(asc(accountsTable.createdAt))
-		return rows.map((row) => toAccountSummary(mapAccountRow(row)))
+		return rows.map((row) => toProviderAccount(mapAccountRow(row)))
 	}
 
 	async getAccount(id: string): Promise<AccountRecord | undefined> {
@@ -67,7 +67,7 @@ class PostgresStore implements CantosStore {
 		return first === undefined ? undefined : mapAccountRow(first)
 	}
 
-	async createAccount(input: CreateAccountInput): Promise<AccountSummary> {
+	async createAccount(input: CreateAccountInput): Promise<ProviderAccount> {
 		const now = Date.now()
 		const id = `acct_${randomUUID()}`
 		const [row] = await this.#db
@@ -75,10 +75,10 @@ class PostgresStore implements CantosStore {
 			.values({
 				id,
 				provider: input.provider,
-				authKind: input.authKind,
+				authType: input.authType,
 				label: input.label,
 				email: input.email,
-				externalAccountId: input.externalAccountId,
+				providerAccountId: input.providerAccountId,
 				credentials: input.credentials,
 				createdAt: now,
 				updatedAt: now
@@ -87,7 +87,7 @@ class PostgresStore implements CantosStore {
 		if (row === undefined) {
 			throw new Error("Failed to insert account")
 		}
-		return toAccountSummary(mapAccountRow(row))
+		return toProviderAccount(mapAccountRow(row))
 	}
 
 	async updateAccountTokens(id: string, tokens: UpdateAccountTokensInput): Promise<void> {
@@ -98,7 +98,7 @@ class PostgresStore implements CantosStore {
 		await this.#db
 			.update(accountsTable)
 			.set({
-				externalAccountId: tokens.externalAccountId ?? existing.externalAccountId,
+				providerAccountId: tokens.providerAccountId ?? existing.providerAccountId,
 				credentials: {
 					...existing.credentials,
 					kind: "oauth",
