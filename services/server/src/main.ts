@@ -11,7 +11,7 @@ import { createCodexHarnessAdapter } from "@cantos/harness-codex"
 
 const settings = loadSettings()
 const engine = createDatabaseEngine(settings.databaseUrl)
-await ensureDatabaseSchema(engine.pool)
+await ensureDatabaseSchema(engine.db)
 
 const store = new PostgresStore(engine.db)
 const virtualEnvs = new Map<string, VirtualToolEnvironment>()

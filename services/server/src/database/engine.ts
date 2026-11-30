@@ -1,6 +1,6 @@
 import { databaseSchema } from "#/database/schema.ts"
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres"
-import { readFile } from "node:fs/promises"
+import { migrate } from "drizzle-orm/node-postgres/migrator"
 import { join } from "node:path"
 import { Pool } from "pg"
 
@@ -25,11 +25,10 @@ function createDatabaseEngine(databaseUrl: string): DatabaseEngine {
 	}
 }
 
-/** Applies the idempotent SQL schema migration on server startup. */
-async function ensureDatabaseSchema(pool: Pool): Promise<void> {
-	const sqlPath = join(import.meta.dirname, "../../migrations/0000_singleplayer_schema.sql")
-	const sql = await readFile(sqlPath, "utf8")
-	await pool.query(sql)
+/** Applies pending Drizzle SQL migrations idempotently via Drizzle's migration journal. */
+async function ensureDatabaseSchema(db: CantosDatabase): Promise<void> {
+	const migrationsFolder = join(import.meta.dirname, "../../migrations")
+	await migrate(db, { migrationsFolder })
 }
 
 export { createDatabaseEngine, ensureDatabaseSchema }
