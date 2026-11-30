@@ -9,15 +9,15 @@ describe("applyStreamEvent", () => {
 		const now = Date.now()
 		let items: ConversationItem[] = []
 
+		const provider = { type: "claude" as const, model: "claude-opus-5-5" as const, account_id: "acct_1" }
+
 		items = applyStreamEvent(items, {
 			type: "response.output_item.added",
 			item: {
 				id: "item_r1",
 				type: "reasoning",
 				summary: "",
-				provider: "claude",
-				account_id: "acct_1",
-				model: "claude-opus-5-5",
+				provider,
 				created_at: now
 			}
 		})
@@ -33,9 +33,7 @@ describe("applyStreamEvent", () => {
 				type: "message",
 				role: "assistant",
 				content: [{ type: "output_text", text: "" }],
-				provider: "claude",
-				account_id: "acct_1",
-				model: "claude-opus-5-5",
+				provider,
 				created_at: now
 			}
 		})
