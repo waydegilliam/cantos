@@ -1,5 +1,5 @@
 import type { ConversationItem } from "./schemas/conversation-items.ts"
-import type { ThinkingLevel } from "./schemas/provider-models.ts"
+import type { ModelThinkingLevel } from "./schemas/provider-models.ts"
 import type { Provider } from "./schemas/provider.ts"
 import type { ResponseStreamEvent } from "./schemas/response.ts"
 
@@ -51,7 +51,7 @@ interface RunResponseContext {
 	readonly credential: AccountCredential
 	readonly history: readonly ConversationItem[]
 	readonly model?: string
-	readonly thinking?: ThinkingLevel
+	readonly thinking?: ModelThinkingLevel
 	readonly virtualEnv: VirtualToolEnvironment
 	readonly abortSignal: AbortSignal
 }

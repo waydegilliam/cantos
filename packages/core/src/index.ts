@@ -15,11 +15,11 @@ export {
 export { ResponseStreamEvent, ResponseTerminalStatus, ResponseUsage } from "./schemas/response.ts"
 export {
 	ConversationItem,
-	FunctionCallItem,
-	FunctionCallOutputItem,
+	ConversationFunctionCallItem,
+	ConversationFunctionCallOutputItem,
 	MessageContentPart,
-	MessageItem,
-	ReasoningItem
+	ConversationMessageItem,
+	ConversationReasoningItem
 } from "./schemas/conversation-items.ts"
-export { DEFAULT_MODELS, ModelId, ThinkingLevel } from "./schemas/provider-models.ts"
+export { DEFAULT_MODELS, ModelId, ModelThinkingLevel } from "./schemas/provider-models.ts"
 export { Provider, ProviderAccount, ProviderAuthType } from "./schemas/provider.ts"
