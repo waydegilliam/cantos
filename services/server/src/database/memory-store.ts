@@ -3,13 +3,13 @@ import {
 	type CantosStore,
 	type CreateAccountInput,
 	type CreateConversationInput,
-	toAccountSummary,
+	toProviderAccount,
 	type UpdateAccountTokensInput,
 	type UpdateConversationInput
 } from "#/database/store.ts"
 import { randomUUID } from "node:crypto"
 
-import type { AccountSummary, Conversation, ConversationDetail, ConversationItem } from "@cantos/core"
+import type { Conversation, ConversationDetail, ConversationItem, ProviderAccount } from "@cantos/core"
 
 /** In-memory CantosStore implementation for fast unit and route tests. */
 class MemoryStore implements CantosStore {
@@ -17,10 +17,10 @@ class MemoryStore implements CantosStore {
 	readonly #conversations = new Map<string, Conversation>()
 	readonly #items = new Map<string, ConversationItem[]>()
 
-	listAccounts(): Promise<AccountSummary[]> {
+	listAccounts(): Promise<ProviderAccount[]> {
 		const list = [...this.#accounts.values()]
 			.toSorted((left, right) => left.createdAt - right.createdAt)
-			.map((rec) => toAccountSummary(rec))
+			.map((rec) => toProviderAccount(rec))
 		return Promise.resolve(list)
 	}
 
@@ -29,27 +29,27 @@ class MemoryStore implements CantosStore {
 		return Promise.resolve(found === undefined ? undefined : structuredClone(found))
 	}
 
-	createAccount(input: CreateAccountInput): Promise<AccountSummary> {
+	createAccount(input: CreateAccountInput): Promise<ProviderAccount> {
 		const now = Date.now()
 		const record: AccountRecord = {
 			id: `acct_${randomUUID()}`,
 			provider: input.provider,
-			authKind: input.authKind,
+			authType: input.authType,
 			label: input.label,
 			email: input.email,
-			externalAccountId: input.externalAccountId,
+			providerAccountId: input.providerAccountId,
 			credentials: structuredClone(input.credentials),
 			createdAt: now,
 			updatedAt: now
 		}
 		this.#accounts.set(record.id, record)
-		return Promise.resolve(toAccountSummary(record))
+		return Promise.resolve(toProviderAccount(record))
 	}
 
 	updateAccountTokens(id: string, tokens: UpdateAccountTokensInput): Promise<void> {
 		const existing = this.#accounts.get(id)
 		if (existing !== undefined) {
-			existing.externalAccountId = tokens.externalAccountId ?? existing.externalAccountId
+			existing.providerAccountId = tokens.providerAccountId ?? existing.providerAccountId
 			existing.credentials = {
 				...existing.credentials,
 				kind: "oauth",

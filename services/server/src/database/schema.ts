@@ -14,10 +14,10 @@ interface StoredAccountCredentials {
 const accountsTable = pgTable("accounts", {
 	id: text("id").primaryKey(),
 	provider: text("provider").notNull(),
-	authKind: text("auth_kind").notNull(),
+	authType: text("auth_type").notNull(),
 	label: text("label").notNull(),
 	email: text("email"),
-	externalAccountId: text("external_account_id"),
+	providerAccountId: text("provider_account_id"),
 	credentials: jsonb("credentials").$type<StoredAccountCredentials>().notNull(),
 	createdAt: bigint("created_at", { mode: "number" }).notNull(),
 	updatedAt: bigint("updated_at", { mode: "number" }).notNull()

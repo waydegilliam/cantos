@@ -1,34 +1,34 @@
 import type { StoredAccountCredentials } from "#/database/schema.ts"
 
 import type {
-	AccountAuthKind,
-	AccountSummary,
 	Conversation,
 	ConversationDetail,
 	ConversationItem,
 	ModelId,
-	ProviderKind
+	Provider,
+	ProviderAccount,
+	ProviderAuthType
 } from "@cantos/core"
 
 /** Full account record including credentials (server-internal only). */
 interface AccountRecord {
 	id: string
-	provider: ProviderKind
-	authKind: AccountAuthKind
+	provider: Provider
+	authType: ProviderAuthType
 	label: string
 	email?: string
-	externalAccountId?: string
+	providerAccountId?: string
 	credentials: StoredAccountCredentials
 	createdAt: number
 	updatedAt: number
 }
 
 interface CreateAccountInput {
-	provider: ProviderKind
-	authKind: AccountAuthKind
+	provider: Provider
+	authType: ProviderAuthType
 	label: string
 	email?: string
-	externalAccountId?: string
+	providerAccountId?: string
 	credentials: StoredAccountCredentials
 }
 
@@ -36,7 +36,7 @@ interface UpdateAccountTokensInput {
 	accessToken: string
 	refreshToken?: string
 	expiresAt?: number
-	externalAccountId?: string
+	providerAccountId?: string
 }
 
 interface CreateConversationInput {
@@ -54,9 +54,9 @@ interface UpdateConversationInput {
 
 /** Persistence contract for singleplayer accounts, conversations, and flat Responses-API items. */
 interface CantosStore {
-	listAccounts: () => Promise<AccountSummary[]>
+	listAccounts: () => Promise<ProviderAccount[]>
 	getAccount: (id: string) => Promise<AccountRecord | undefined>
-	createAccount: (input: CreateAccountInput) => Promise<AccountSummary>
+	createAccount: (input: CreateAccountInput) => Promise<ProviderAccount>
 	updateAccountTokens: (id: string, tokens: UpdateAccountTokensInput) => Promise<void>
 	deleteAccount: (id: string) => Promise<boolean>
 
@@ -68,20 +68,20 @@ interface CantosStore {
 	appendItems: (conversationId: string, items: readonly ConversationItem[]) => Promise<ConversationItem[]>
 }
 
-function toAccountSummary(record: AccountRecord): AccountSummary {
+function toProviderAccount(record: AccountRecord): ProviderAccount {
 	return {
 		id: record.id,
 		provider: record.provider,
-		auth_kind: record.authKind,
+		provider_account_id: record.providerAccountId,
+		auth_type: record.authType,
 		label: record.label,
 		email: record.email,
-		external_account_id: record.externalAccountId,
 		created_at: record.createdAt,
 		updated_at: record.updatedAt
 	}
 }
 
-export { toAccountSummary }
+export { toProviderAccount }
 export type {
 	AccountRecord,
 	CantosStore,
