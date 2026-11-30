@@ -127,9 +127,30 @@
 	},
 	"overrides": [
 		{
-			"files": ["**/.config/**/*.ts", "**/vite.config.ts"],
+			"files": [
+				"**/.config/**/*.ts",
+				"**/vite.config.ts",
+				"**/services/**/*.ts",
+				"**/packages/core/**/*.ts",
+				"**/packages/harness-*/**/*.ts"
+			],
 			"rules": {
 				"import/no-nodejs-modules": "off"
+			}
+		},
+		{
+			"files": ["**/packages/harness-*/**/*.ts"],
+			"rules": {
+				"no-await-in-loop": "off",
+				"no-continue": "off",
+				"max-statements": "off",
+				"max-lines-per-function": "off",
+				"max-lines": "off",
+				"max-depth": "off",
+				"max-params": "off",
+				"init-declarations": "off",
+				"unicorn/number-literal-case": "off",
+				"typescript/no-unsafe-type-assertion": "off"
 			}
 		},
 		{
