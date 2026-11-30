@@ -1,0 +1,30 @@
+{
+	"name": "@cantos/server",
+	"private": true,
+	"type": "module",
+	"imports": {
+		"#/*": "./src/*"
+	},
+	"scripts": {
+		"dev": "node --watch src/main.ts",
+		"start": "node src/main.ts",
+		"db:generate": "drizzle-kit generate",
+		"db:push": "drizzle-kit push"
+	},
+	"dependencies": {
+		"@cantos/core": "workspace:*",
+		"@cantos/harness-claude": "workspace:*",
+		"@cantos/harness-codex": "workspace:*",
+		"@hono/node-server": "catalog:",
+		"drizzle-orm": "catalog:",
+		"hono": "catalog:",
+		"just-bash": "catalog:",
+		"pg": "catalog:",
+		"zod": "catalog:"
+	},
+	"devDependencies": {
+		"@types/node": "catalog:dev",
+		"@types/pg": "catalog:dev",
+		"drizzle-kit": "catalog:dev"
+	}
+}
