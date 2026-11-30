@@ -3,7 +3,6 @@ import { z } from "zod"
 import { ConversationItemSchema } from "./items.ts"
 import { ThinkingLevelSchema } from "./provider.ts"
 
-/** Persistent conversation container (OpenAI Responses API shape). */
 const ConversationSchema = z.object({
 	id: z.string(),
 	object: z.literal("conversation"),
@@ -21,12 +20,13 @@ const ConversationDetailSchema = ConversationSchema.extend({
 })
 type ConversationDetail = z.infer<typeof ConversationDetailSchema>
 
-const CreateConversationRequestSchema = z.object({
-	title: z.string().max(200).optional(),
-	default_account_id: z.string().optional(),
-	default_model: z.string().optional(),
-	metadata: z.record(z.string(), z.string()).optional()
+const CreateConversationRequestSchema = ConversationSchema.pick({
+	default_account_id: true,
+	default_model: true,
+	metadata: true
 })
+	.partial()
+	.extend({ title: z.string().max(200).optional() })
 type CreateConversationRequest = z.infer<typeof CreateConversationRequestSchema>
 
 const CreateResponseRequestSchema = z.object({

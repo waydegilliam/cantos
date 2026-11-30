@@ -25,26 +25,10 @@ const AccountSummarySchema = z.object({
 })
 type AccountSummary = z.infer<typeof AccountSummarySchema>
 
-/** Token usage accounting for a single response turn. */
-const ResponseUsageSchema = z.object({
-	input_tokens: z.number().int().nonnegative().optional(),
-	output_tokens: z.number().int().nonnegative().optional(),
-	cached_tokens: z.number().int().nonnegative().optional(),
-	reasoning_tokens: z.number().int().nonnegative().optional()
-})
-type ResponseUsage = z.infer<typeof ResponseUsageSchema>
-
 const DEFAULT_MODELS: Readonly<Record<ProviderId, readonly string[]>> = {
 	claude: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-4-6", "claude-sonnet-4-6"],
 	codex: ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6-luna"]
 }
 
-export {
-	AccountAuthKindSchema,
-	AccountSummarySchema,
-	DEFAULT_MODELS,
-	ProviderIdSchema,
-	ResponseUsageSchema,
-	ThinkingLevelSchema
-}
-export type { AccountAuthKind, AccountSummary, ProviderId, ResponseUsage, ThinkingLevel }
+export { AccountAuthKindSchema, AccountSummarySchema, DEFAULT_MODELS, ProviderIdSchema, ThinkingLevelSchema }
+export type { AccountAuthKind, AccountSummary, ProviderId, ThinkingLevel }

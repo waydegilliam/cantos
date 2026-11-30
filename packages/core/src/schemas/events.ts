@@ -1,12 +1,20 @@
 import { z } from "zod"
 
 import { ConversationItemSchema } from "./items.ts"
-import { ProviderIdSchema, ResponseUsageSchema } from "./provider.ts"
+import { ProviderIdSchema } from "./provider.ts"
 
 const ResponseTerminalStatusSchema = z.enum(["completed", "cancelled", "failed"])
 type ResponseTerminalStatus = z.infer<typeof ResponseTerminalStatusSchema>
 
-/** Streaming SSE events emitted by POST /v1/responses and HarnessAdapter.streamResponse. */
+/** Token usage accounting for a single response turn. */
+const ResponseUsageSchema = z.object({
+	input_tokens: z.number().int().nonnegative().optional(),
+	output_tokens: z.number().int().nonnegative().optional(),
+	cached_tokens: z.number().int().nonnegative().optional(),
+	reasoning_tokens: z.number().int().nonnegative().optional()
+})
+type ResponseUsage = z.infer<typeof ResponseUsageSchema>
+
 const ResponseStreamEventSchema = z.discriminatedUnion("type", [
 	z.object({
 		type: z.literal("response.created"),
@@ -44,5 +52,5 @@ const ResponseStreamEventSchema = z.discriminatedUnion("type", [
 ])
 type ResponseStreamEvent = z.infer<typeof ResponseStreamEventSchema>
 
-export { ResponseStreamEventSchema, ResponseTerminalStatusSchema }
-export type { ResponseStreamEvent, ResponseTerminalStatus }
+export { ResponseStreamEventSchema, ResponseTerminalStatusSchema, ResponseUsageSchema }
+export type { ResponseStreamEvent, ResponseTerminalStatus, ResponseUsage }
