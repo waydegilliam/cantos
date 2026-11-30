@@ -1,6 +1,7 @@
 import type { ConversationItem } from "./schemas/conversation-items.ts"
-import type { ResponseStreamEvent } from "./schemas/events.ts"
-import type { Provider, ThinkingLevel } from "./schemas/provider.ts"
+import type { ThinkingLevel } from "./schemas/provider-models.ts"
+import type { Provider } from "./schemas/provider.ts"
+import type { ResponseStreamEvent } from "./schemas/response.ts"
 
 /** Rotated OAuth tokens reported back to the account store after a refresh. */
 interface RefreshedOauthTokens {
@@ -13,12 +14,12 @@ interface RefreshedOauthTokens {
 /** Resolved per-turn provider credential supplied by the server's account store. */
 type AccountCredential =
 	| {
-			kind: "api_key"
+			type: "api_key"
 			apiKey: string
 			baseUrl?: string
 	  }
 	| {
-			kind: "oauth"
+			type: "oauth"
 			accessToken: string
 			refreshToken?: string
 			expiresAt?: number

@@ -12,7 +12,7 @@ export {
 	CreateConversationRequest,
 	CreateResponseRequest
 } from "./schemas/conversation.ts"
-export { ResponseStreamEvent, ResponseTerminalStatus, ResponseUsage } from "./schemas/events.ts"
+export { ResponseStreamEvent, ResponseTerminalStatus, ResponseUsage } from "./schemas/response.ts"
 export {
 	ConversationItem,
 	FunctionCallItem,
@@ -21,11 +21,5 @@ export {
 	MessageItem,
 	ReasoningItem
 } from "./schemas/conversation-items.ts"
-export {
-	DEFAULT_MODELS,
-	ModelId,
-	Provider,
-	ProviderAccount,
-	ProviderAuthType,
-	ThinkingLevel
-} from "./schemas/provider.ts"
+export { DEFAULT_MODELS, ModelId, ThinkingLevel } from "./schemas/provider-models.ts"
+export { Provider, ProviderAccount, ProviderAuthType } from "./schemas/provider.ts"
