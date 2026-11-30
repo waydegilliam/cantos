@@ -1,6 +1,6 @@
 import { useState } from "react"
 
-import type { AccountSummary, ProviderId } from "@cantos/core"
+import type { AccountSummary, ProviderKind } from "@cantos/core"
 
 import {
 	completeClaudeOauth,
@@ -115,7 +115,7 @@ function useTaskRunner(onError: (message?: string) => void) {
 }
 
 interface ConnectHandlerOpts {
-	provider: ProviderId
+	provider: ProviderKind
 	label: string
 	apiKey: string
 	oauthFlow: OauthStartResult | undefined
@@ -181,7 +181,7 @@ function buildConnectHandlers(opts: ConnectHandlerOpts) {
 }
 
 function useConnectForm(onChanged: () => Promise<void>, onError: (message?: string) => void) {
-	const [provider, setProvider] = useState<ProviderId>("claude")
+	const [provider, setProvider] = useState<ProviderKind>("claude")
 	const [authKind, setAuthKind] = useState<"oauth" | "api_key">("oauth")
 	const [label, setLabel] = useState("")
 	const [apiKey, setApiKey] = useState("")
@@ -218,7 +218,7 @@ function useConnectForm(onChanged: () => Promise<void>, onError: (message?: stri
 		setLabel,
 		handleChangeApiKey: setApiKey,
 		handleChangeOauthCode: setOauthCode,
-		handleSelectProvider: (next: ProviderId) => {
+		handleSelectProvider: (next: ProviderKind) => {
 			setProvider(next)
 			setOauthFlow(undefined)
 		},
