@@ -23,7 +23,7 @@ interface CodexOauthTokenResult {
 	accessToken: string
 	refreshToken?: string
 	expiresAt: number
-	externalAccountId?: string
+	providerAccountId?: string
 	email?: string
 }
 
@@ -42,7 +42,7 @@ function decodeJwtPayload(jwt: string | undefined): Record<string, unknown> | un
 	}
 }
 
-function extractJwtClaims(jwt: string | undefined): { externalAccountId?: string; email?: string } {
+function extractJwtClaims(jwt: string | undefined): { providerAccountId?: string; email?: string } {
 	const payload = decodeJwtPayload(jwt)
 	if (payload === undefined) {
 		return {}
@@ -51,7 +51,7 @@ function extractJwtClaims(jwt: string | undefined): { externalAccountId?: string
 	const accountId = authClaim?.chatgpt_account_id
 	const { email } = payload
 	return {
-		externalAccountId: typeof accountId === "string" && accountId.length > 0 ? accountId : undefined,
+		providerAccountId: typeof accountId === "string" && accountId.length > 0 ? accountId : undefined,
 		email: typeof email === "string" && email.length > 0 ? email : undefined
 	}
 }
@@ -111,7 +111,7 @@ async function startChatGptLogin(opts: { fetchImpl?: typeof fetch } = {}): Promi
 				accessToken: parsed.access_token,
 				refreshToken: parsed.refresh_token,
 				expiresAt: Date.now() + (parsed.expires_in ?? 3600) * 1000,
-				externalAccountId: claims.externalAccountId,
+				providerAccountId: claims.providerAccountId,
 				email: claims.email
 			}
 		}
@@ -144,7 +144,7 @@ async function refreshChatGptToken(refreshToken: string, doFetch: typeof fetch):
 		accessToken: parsed.access_token,
 		refreshToken: parsed.refresh_token ?? refreshToken,
 		expiresAt: Date.now() + (parsed.expires_in ?? 3600) * 1000,
-		externalAccountId: claims.externalAccountId,
+		providerAccountId: claims.providerAccountId,
 		email: claims.email
 	}
 }
@@ -159,17 +159,17 @@ async function resolveCodexCredential(
 		return { mode: "api-key", baseUrl, bearer: credential.apiKey }
 	}
 
-	let { accessToken, externalAccountId } = credential
+	let { accessToken, providerAccountId } = credential
 	const expiresAt = credential.expiresAt ?? Number.POSITIVE_INFINITY
 	if (expiresAt <= Date.now() + REFRESH_MARGIN_MS && credential.refreshToken !== undefined) {
 		const refreshed = await refreshChatGptToken(credential.refreshToken, fetchImpl)
 		;({ accessToken } = refreshed)
-		externalAccountId = refreshed.externalAccountId ?? externalAccountId
+		providerAccountId = refreshed.providerAccountId ?? providerAccountId
 		await credential.onTokenRefresh?.({
 			accessToken: refreshed.accessToken,
 			refreshToken: refreshed.refreshToken,
 			expiresAt: refreshed.expiresAt,
-			externalAccountId
+			providerAccountId
 		})
 	}
 
@@ -177,7 +177,7 @@ async function resolveCodexCredential(
 		mode: "chatgpt",
 		baseUrl: CHATGPT_BASE_URL,
 		bearer: accessToken,
-		accountId: externalAccountId ?? extractJwtClaims(accessToken).externalAccountId
+		accountId: providerAccountId ?? extractJwtClaims(accessToken).providerAccountId
 	}
 }
 

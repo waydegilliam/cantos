@@ -149,7 +149,7 @@ async function resolveClaudeCredential(
 			"x-app": "cli"
 		},
 		identity: {
-			accountUuid: credential.externalAccountId
+			accountUuid: credential.providerAccountId
 		}
 	}
 }
