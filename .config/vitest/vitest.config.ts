@@ -17,12 +17,16 @@ function definePackageProject({ name, root, env = {} }: PackageProjectOptions): 
 			root,
 			env: { TZ: "UTC", ...env },
 			environment: "node",
-			include: ["src/**/*.test.{ts,tsx}"]
+			include: ["src/**/*.test.{ts,tsx}", "tests/**/*.test.{ts,tsx}"]
 		}
 	})
 }
 
 const projects: TestProjectConfiguration[] = [
+	definePackageProject({
+		name: "core",
+		root: "packages/core"
+	}),
 	definePackageProject({
 		name: "web",
 		root: "apps/web"
