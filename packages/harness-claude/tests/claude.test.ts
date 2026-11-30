@@ -167,7 +167,7 @@ describe("createClaudeHarnessAdapter", () => {
 			responseId: "resp_1",
 			conversationId: "conv_1",
 			accountId: "acct_claude_1",
-			credential: { kind: "api_key", apiKey: "test-key" },
+			credential: { type: "api_key", apiKey: "test-key" },
 			history: [
 				{
 					id: "i0",

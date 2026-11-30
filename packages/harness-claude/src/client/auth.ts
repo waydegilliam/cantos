@@ -115,7 +115,7 @@ async function resolveClaudeCredential(
 	credential: AccountCredential,
 	fetchImpl: typeof fetch = fetch
 ): Promise<ResolvedClaudeAuth> {
-	if (credential.kind === "api_key") {
+	if (credential.type === "api_key") {
 		const baseUrl = (credential.baseUrl ?? "https://api.anthropic.com").replace(/\/$/u, "")
 		return {
 			mode: "api-key",

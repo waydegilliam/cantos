@@ -154,7 +154,7 @@ async function resolveCodexCredential(
 	credential: AccountCredential,
 	fetchImpl: typeof fetch = fetch
 ): Promise<ResolvedCodexAuth> {
-	if (credential.kind === "api_key") {
+	if (credential.type === "api_key") {
 		const baseUrl = (credential.baseUrl ?? OPENAI_API_BASE_URL).replace(/\/$/u, "")
 		return { mode: "api-key", baseUrl, bearer: credential.apiKey }
 	}

@@ -162,7 +162,7 @@ describe("createCodexHarnessAdapter", () => {
 			responseId: "resp_codex_1",
 			conversationId: "conv_1",
 			accountId: "acct_codex_1",
-			credential: { kind: "api_key", apiKey: "sk-test" },
+			credential: { type: "api_key", apiKey: "sk-test" },
 			history: [
 				{
 					id: "i0",
