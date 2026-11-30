@@ -101,7 +101,7 @@ class PostgresStore implements CantosStore {
 				providerAccountId: tokens.providerAccountId ?? existing.providerAccountId,
 				credentials: {
 					...existing.credentials,
-					kind: "oauth",
+					type: "oauth",
 					accessToken: tokens.accessToken,
 					refreshToken: tokens.refreshToken ?? existing.credentials.refreshToken,
 					expiresAt: tokens.expiresAt ?? existing.credentials.expiresAt

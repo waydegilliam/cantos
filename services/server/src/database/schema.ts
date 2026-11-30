@@ -1,9 +1,9 @@
 import { bigint, integer, jsonb, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core"
 
-import type { ConversationItem } from "@cantos/core"
+import type { ConversationItem, ProviderAuthType } from "@cantos/core"
 
 interface StoredAccountCredentials {
-	kind: "api_key" | "oauth"
+	type: ProviderAuthType
 	apiKey?: string
 	baseUrl?: string
 	accessToken?: string
