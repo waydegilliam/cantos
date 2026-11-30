@@ -8,20 +8,31 @@ const MessageContentPart = z.discriminatedUnion("type", [
 ])
 type MessageContentPart = z.infer<typeof MessageContentPart>
 
-const ItemAttributionFields = {
-	provider: ProviderKind.optional(),
-	account_id: z.string().optional(),
-	model: z.string().optional(),
+const ModelAttributionFields = {
+	provider: ProviderKind,
+	account_id: z.string(),
+	model: z.string(),
 	created_at: z.number().int()
 }
 
-const MessageItem = z.object({
+const BaseMessageFields = {
 	id: z.string(),
 	type: z.literal("message"),
-	role: z.enum(["user", "assistant", "system", "developer"]),
-	content: z.array(MessageContentPart),
-	...ItemAttributionFields
-})
+	content: z.array(MessageContentPart)
+}
+
+const MessageItem = z.discriminatedUnion("role", [
+	z.object({
+		...BaseMessageFields,
+		role: z.enum(["user", "system", "developer"]),
+		created_at: z.number().int()
+	}),
+	z.object({
+		...BaseMessageFields,
+		role: z.literal("assistant"),
+		...ModelAttributionFields
+	})
+])
 type MessageItem = z.infer<typeof MessageItem>
 
 const ReasoningItem = z.object({
@@ -29,7 +40,7 @@ const ReasoningItem = z.object({
 	type: z.literal("reasoning"),
 	summary: z.string(),
 	signature: z.string().optional(),
-	...ItemAttributionFields
+	...ModelAttributionFields
 })
 type ReasoningItem = z.infer<typeof ReasoningItem>
 
@@ -40,7 +51,7 @@ const FunctionCallItem = z.object({
 	name: z.string(),
 	arguments: z.string(),
 	is_custom: z.boolean().optional(),
-	...ItemAttributionFields
+	...ModelAttributionFields
 })
 type FunctionCallItem = z.infer<typeof FunctionCallItem>
 
