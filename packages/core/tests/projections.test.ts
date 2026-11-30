@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
 
 import { compileHandoffContext, pairTools } from "#/projections.ts"
-import { ThreadItemSchema, type ThreadItem } from "#/schemas/items.ts"
 import type { ResponsePart } from "#/schemas/parts.ts"
+import { ThreadItemSchema, type ThreadItem } from "#/schemas/thread-items.ts"
 
 const SAMPLE_ITEMS: ThreadItem[] = [
 	{

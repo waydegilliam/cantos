@@ -54,7 +54,7 @@ export {
 	type TurnRequest,
 	type TurnResponse,
 	type TurnSource
-} from "./schemas/items.ts"
+} from "./schemas/thread-items.ts"
 export {
 	PromotedToolKindSchema,
 	RequestPartSchema,

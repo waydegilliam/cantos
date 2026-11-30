@@ -10,7 +10,7 @@ src/
 ├── schemas/
 │   ├── harness.ts    # Harness IDs, execution tiers, run lifecycle states, and usage
 │   ├── parts.ts      # Structured request/response content parts and normalized tool kinds
-│   ├── items.ts      # Canonical persisted ThreadItem union (requests, responses, control entries)
+│   ├── thread-items.ts # Canonical persisted ThreadItem union (requests, responses, control entries)
 │   └── events.ts     # Live TurnStreamEvent deltas, control signals, and WebSocket frames
 ├── contracts.ts      # HarnessAdapter, TurnExecutionContext, VirtualToolEnvironment, and LiveEventBus interfaces
 ├── projections.ts    # UI timeline tool pairing (pairTools) and cross-harness handoffs (compileHandoffContext)
