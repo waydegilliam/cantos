@@ -1,6 +1,6 @@
 import { useState } from "react"
 
-import type { AccountSummary, ProviderKind } from "@cantos/core"
+import type { Provider, ProviderAccount, ProviderAuthType } from "@cantos/core"
 
 import {
 	completeClaudeOauth,
@@ -14,7 +14,7 @@ import { isNativeShell, openExternal } from "@/bridge"
 import { AuthActionPanel, ModeToggleBar } from "@/components/accounts-form"
 
 interface AccountsModalProps {
-	accounts: readonly AccountSummary[]
+	accounts: readonly ProviderAccount[]
 	onClose: () => void
 	onChanged: () => Promise<void>
 }
@@ -56,14 +56,14 @@ async function pollUntilSettled(opts: PollOptions): Promise<void> {
 	}
 }
 
-function AccountRow({ account, onDelete }: { account: AccountSummary; onDelete: () => void }) {
+function AccountRow({ account, onDelete }: { account: ProviderAccount; onDelete: () => void }) {
 	return (
 		<div className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-2 text-xs">
 			<div className="flex items-center gap-2">
 				<span className="rounded bg-zinc-800 px-1.5 py-0.5 font-medium text-zinc-200 uppercase">
 					{account.provider}
 				</span>
-				<span className="rounded bg-zinc-800/60 px-1.5 py-0.5 text-zinc-400">{account.auth_kind}</span>
+				<span className="rounded bg-zinc-800/60 px-1.5 py-0.5 text-zinc-400">{account.auth_type}</span>
 				<span className="text-zinc-100">{account.label}</span>
 			</div>
 			<button type="button" onClick={onDelete} className="text-zinc-500 hover:text-red-400">
@@ -73,7 +73,13 @@ function AccountRow({ account, onDelete }: { account: AccountSummary; onDelete: 
 	)
 }
 
-function AccountsList({ accounts, onDelete }: { accounts: readonly AccountSummary[]; onDelete: (id: string) => void }) {
+function AccountsList({
+	accounts,
+	onDelete
+}: {
+	accounts: readonly ProviderAccount[]
+	onDelete: (id: string) => void
+}) {
 	return (
 		<div className="space-y-2">
 			{accounts.length === 0 ? (
@@ -115,7 +121,7 @@ function useTaskRunner(onError: (message?: string) => void) {
 }
 
 interface ConnectHandlerOpts {
-	provider: ProviderKind
+	provider: Provider
 	label: string
 	apiKey: string
 	oauthFlow: OauthStartResult | undefined
@@ -181,8 +187,8 @@ function buildConnectHandlers(opts: ConnectHandlerOpts) {
 }
 
 function useConnectForm(onChanged: () => Promise<void>, onError: (message?: string) => void) {
-	const [provider, setProvider] = useState<ProviderKind>("claude")
-	const [authKind, setAuthKind] = useState<"oauth" | "api_key">("oauth")
+	const [provider, setProvider] = useState<Provider>("claude")
+	const [authType, setAuthType] = useState<ProviderAuthType>("oauth")
 	const [label, setLabel] = useState("")
 	const [apiKey, setApiKey] = useState("")
 	const [oauthFlow, setOauthFlow] = useState<OauthStartResult | undefined>(undefined)
@@ -209,7 +215,7 @@ function useConnectForm(onChanged: () => Promise<void>, onError: (message?: stri
 	})
 	return {
 		provider,
-		authKind,
+		authType,
 		label,
 		apiKey,
 		oauthFlow,
@@ -218,12 +224,12 @@ function useConnectForm(onChanged: () => Promise<void>, onError: (message?: stri
 		setLabel,
 		handleChangeApiKey: setApiKey,
 		handleChangeOauthCode: setOauthCode,
-		handleSelectProvider: (next: ProviderKind) => {
+		handleSelectProvider: (next: Provider) => {
 			setProvider(next)
 			setOauthFlow(undefined)
 		},
-		handleSelectAuthKind: (next: "oauth" | "api_key") => {
-			setAuthKind(next)
+		handleSelectAuthType: (next: ProviderAuthType) => {
+			setAuthType(next)
 			setOauthFlow(undefined)
 		},
 		...handlers
@@ -236,9 +242,9 @@ function ConnectAccountSection(props: { onChanged: () => Promise<void>; onError:
 		<div className="space-y-3 border-t border-zinc-800 pt-4">
 			<ModeToggleBar
 				provider={form.provider}
-				authKind={form.authKind}
+				authType={form.authType}
 				onSelectProvider={form.handleSelectProvider}
-				onSelectAuthKind={form.handleSelectAuthKind}
+				onSelectAuthType={form.handleSelectAuthType}
 			/>
 			<input
 				type="text"
@@ -249,7 +255,7 @@ function ConnectAccountSection(props: { onChanged: () => Promise<void>; onError:
 			/>
 			<AuthActionPanel
 				provider={form.provider}
-				authKind={form.authKind}
+				authType={form.authType}
 				apiKey={form.apiKey}
 				oauthFlow={form.oauthFlow}
 				oauthCode={form.oauthCode}

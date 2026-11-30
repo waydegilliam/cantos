@@ -1,8 +1,8 @@
-import { type AccountSummary, DEFAULT_MODELS, type ModelId } from "@cantos/core"
+import { DEFAULT_MODELS, type ModelId, type ProviderAccount } from "@cantos/core"
 
 interface ChatHeaderProps {
 	title: string
-	accounts: readonly AccountSummary[]
+	accounts: readonly ProviderAccount[]
 	selectedAccountId?: string
 	selectedModel?: ModelId
 	onChangeAccount: (accountId: string) => void
@@ -14,7 +14,7 @@ function AccountSelect({
 	selectedAccountId,
 	onChangeAccount
 }: {
-	accounts: readonly AccountSummary[]
+	accounts: readonly ProviderAccount[]
 	selectedAccountId?: string
 	onChangeAccount: (accountId: string) => void
 }) {
@@ -30,7 +30,7 @@ function AccountSelect({
 			) : (
 				accounts.map((acct) => (
 					<option key={acct.id} value={acct.id}>
-						{acct.provider.toUpperCase()} · {acct.label} ({acct.auth_kind})
+						{acct.provider.toUpperCase()} · {acct.label} ({acct.auth_type})
 					</option>
 				))
 			)}
