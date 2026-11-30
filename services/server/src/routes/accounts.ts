@@ -3,23 +3,23 @@ import { Hono } from "hono"
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
 
-import { type AccountSummary, ProviderKindSchema } from "@cantos/core"
+import { type AccountSummary, ProviderKind } from "@cantos/core"
 import { completeClaudeSubscriptionLogin, startClaudeSubscriptionLogin } from "@cantos/harness-claude"
 import { startChatGptLogin } from "@cantos/harness-codex"
 
-const ConnectApiKeySchema = z.object({
-	provider: ProviderKindSchema,
+const ConnectApiKey = z.object({
+	provider: ProviderKind,
 	label: z.string().min(1).max(120),
 	apiKey: z.string().min(1),
 	baseUrl: z.url().optional()
 })
 
-const StartOauthSchema = z.object({
-	provider: ProviderKindSchema,
+const StartOauth = z.object({
+	provider: ProviderKind,
 	label: z.string().min(1).max(120).optional()
 })
 
-const CompleteOauthSchema = z.object({
+const CompleteOauth = z.object({
 	flowId: z.string().min(1),
 	code: z.string().min(1),
 	label: z.string().min(1).max(120).optional()
@@ -59,7 +59,7 @@ function createAccountsRoutes(store: CantosStore, fetchImpl: typeof fetch = fetc
 	})
 
 	router.post("/api-key", async (ctx) => {
-		const parsed = ConnectApiKeySchema.safeParse(await ctx.req.json().catch(() => undefined))
+		const parsed = ConnectApiKey.safeParse(await ctx.req.json().catch(() => undefined))
 		if (!parsed.success) {
 			return ctx.json({ error: parsed.error.message }, 400)
 		}
@@ -77,7 +77,7 @@ function createAccountsRoutes(store: CantosStore, fetchImpl: typeof fetch = fetc
 	})
 
 	router.post("/oauth/start", async (ctx) => {
-		const parsed = StartOauthSchema.safeParse(await ctx.req.json().catch(() => undefined))
+		const parsed = StartOauth.safeParse(await ctx.req.json().catch(() => undefined))
 		if (!parsed.success) {
 			return ctx.json({ error: parsed.error.message }, 400)
 		}
@@ -136,7 +136,7 @@ function createAccountsRoutes(store: CantosStore, fetchImpl: typeof fetch = fetc
 	})
 
 	router.post("/oauth/complete", async (ctx) => {
-		const parsed = CompleteOauthSchema.safeParse(await ctx.req.json().catch(() => undefined))
+		const parsed = CompleteOauth.safeParse(await ctx.req.json().catch(() => undefined))
 		if (!parsed.success) {
 			return ctx.json({ error: parsed.error.message }, 400)
 		}
