@@ -6,13 +6,13 @@ import type {
 	Conversation,
 	ConversationDetail,
 	ConversationItem,
-	ProviderId
+	ProviderKind
 } from "@cantos/core"
 
 /** Full account record including credentials (server-internal only). */
 interface AccountRecord {
 	id: string
-	provider: ProviderId
+	provider: ProviderKind
 	authKind: AccountAuthKind
 	label: string
 	email?: string
@@ -23,7 +23,7 @@ interface AccountRecord {
 }
 
 interface CreateAccountInput {
-	provider: ProviderId
+	provider: ProviderKind
 	authKind: AccountAuthKind
 	label: string
 	email?: string

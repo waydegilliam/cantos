@@ -8,13 +8,13 @@ import {
 	type ConversationItem,
 	CreateResponseRequestSchema,
 	type HarnessAdapter,
-	type ProviderId,
+	type ProviderKind,
 	type VirtualToolEnvironment
 } from "@cantos/core"
 
 interface ResponsesRouteDeps {
 	store: CantosStore
-	adapters: Readonly<Record<ProviderId, HarnessAdapter>>
+	adapters: Readonly<Record<ProviderKind, HarnessAdapter>>
 	getVirtualEnv: (conversationId: string) => VirtualToolEnvironment
 }
 
