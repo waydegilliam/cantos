@@ -1,5 +1,5 @@
 import type { ResponseStreamEvent } from "./schemas/events.ts"
-import type { ConversationItem } from "./schemas/items.ts"
+import type { ConversationItem } from "./schemas/conversation-items.ts"
 import type { ProviderKind, ThinkingLevel } from "./schemas/provider.ts"
 
 /** Rotated OAuth tokens reported back to the account store after a refresh. */

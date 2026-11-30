@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { ConversationItem } from "./items.ts"
+import { ConversationItem } from "./conversation-items.ts"
 import { ProviderKind } from "./provider.ts"
 
 const ResponseTerminalStatus = z.enum(["completed", "cancelled", "failed"])

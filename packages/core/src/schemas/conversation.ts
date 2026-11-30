@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { ConversationItem } from "./items.ts"
+import { ConversationItem } from "./conversation-items.ts"
 import { ThinkingLevel } from "./provider.ts"
 
 const Conversation = z.object({
