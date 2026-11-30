@@ -10,13 +10,15 @@ import { buildClaudeSystemBlocks } from "#/prompts.ts"
 import { executeClaudeTool, getNativeClaudeTools } from "#/tools/registry.ts"
 import { randomUUID } from "node:crypto"
 
-import type {
-	ConversationItem,
-	HarnessAdapter,
-	ModelThinkingLevel,
-	ResponseStreamEvent,
-	ResponseUsage,
-	RunResponseContext
+import {
+	type ConversationItem,
+	type ConversationItemProvider,
+	type HarnessAdapter,
+	ModelId,
+	type ModelThinkingLevel,
+	type ResponseStreamEvent,
+	type ResponseUsage,
+	type RunResponseContext
 } from "@cantos/core"
 import { BackgroundTaskRegistry, type RetryPolicy } from "@cantos/harness-runtime"
 
@@ -93,7 +95,7 @@ function historyToClaudeMessages(history: readonly ConversationItem[]): ClaudeMe
 				pushClaudeBlock(messages, role, { type: "text", text })
 			}
 		} else if (item.type === "reasoning") {
-			if (item.provider === "claude" && item.signature !== undefined && item.summary.length > 0) {
+			if (item.provider.type === "claude" && item.signature !== undefined && item.summary.length > 0) {
 				pushClaudeBlock(messages, "assistant", {
 					type: "thinking",
 					thinking: item.summary,
@@ -130,7 +132,8 @@ function createClaudeHarnessAdapter(options: ClaudeHarnessAdapterOptions = {}): 
 		id: "claude",
 
 		async *streamResponse(ctx: RunResponseContext): AsyncIterable<ResponseStreamEvent> {
-			const model = ctx.model ?? defaultModel
+			const model = ModelId.parse(ctx.model ?? defaultModel)
+			const provider: ConversationItemProvider = { type: "claude", model, account_id: ctx.accountId }
 			const totalUsage: ResponseUsage = {}
 
 			yield {
@@ -189,9 +192,7 @@ function createClaudeHarnessAdapter(options: ClaudeHarnessAdapterOptions = {}): 
 										type: "message",
 										role: "assistant",
 										content: [{ type: "output_text", text: "" }],
-										provider: "claude",
-										account_id: ctx.accountId,
-										model,
+										provider,
 										created_at: Date.now()
 									}
 								})
@@ -212,9 +213,7 @@ function createClaudeHarnessAdapter(options: ClaudeHarnessAdapterOptions = {}): 
 											type: "message",
 											role: "assistant",
 											content: [{ type: "output_text", text: fullText }],
-											provider: "claude",
-											account_id: ctx.accountId,
-											model,
+											provider,
 											created_at: Date.now()
 										}
 									})
@@ -229,9 +228,7 @@ function createClaudeHarnessAdapter(options: ClaudeHarnessAdapterOptions = {}): 
 										id: itemId,
 										type: "reasoning",
 										summary: "",
-										provider: "claude",
-										account_id: ctx.accountId,
-										model,
+										provider,
 										created_at: Date.now()
 									}
 								})
@@ -256,9 +253,7 @@ function createClaudeHarnessAdapter(options: ClaudeHarnessAdapterOptions = {}): 
 											type: "reasoning",
 											summary: fullThinking,
 											signature,
-											provider: "claude",
-											account_id: ctx.accountId,
-											model,
+											provider,
 											created_at: Date.now()
 										}
 									})
@@ -288,9 +283,7 @@ function createClaudeHarnessAdapter(options: ClaudeHarnessAdapterOptions = {}): 
 							call_id: call.id,
 							name: call.name,
 							arguments: JSON.stringify(call.input),
-							provider: "claude",
-							account_id: ctx.accountId,
-							model,
+							provider,
 							created_at: Date.now()
 						}
 						yield { type: "response.output_item.added", item: callItem }

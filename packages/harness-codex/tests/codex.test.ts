@@ -176,9 +176,11 @@ describe("createCodexHarnessAdapter", () => {
 					type: "message",
 					role: "assistant",
 					content: [{ type: "output_text", text: "Hello from Claude!" }],
-					provider: "claude",
-					account_id: "acct_claude_1",
-					model: "claude-opus-5-5",
+					provider: {
+						type: "claude",
+						model: "claude-opus-5-5",
+						account_id: "acct_claude_1"
+					},
 					created_at: now
 				},
 				{

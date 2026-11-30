@@ -5,13 +5,15 @@ import { loadCodexInstructions } from "#/prompts.ts"
 import { executeCodexTool, getNativeCodexTools } from "#/tools/registry.ts"
 import { randomUUID } from "node:crypto"
 
-import type {
-	ConversationItem,
-	HarnessAdapter,
-	ModelThinkingLevel,
-	ResponseStreamEvent,
-	ResponseUsage,
-	RunResponseContext
+import {
+	type ConversationItem,
+	type ConversationItemProvider,
+	type HarnessAdapter,
+	ModelId,
+	type ModelThinkingLevel,
+	type ResponseStreamEvent,
+	type ResponseUsage,
+	type RunResponseContext
 } from "@cantos/core"
 import { BackgroundTaskRegistry, type RetryPolicy } from "@cantos/harness-runtime"
 
@@ -100,7 +102,8 @@ function createCodexHarnessAdapter(options: CodexHarnessAdapterOptions = {}): Ha
 		id: "codex",
 
 		async *streamResponse(ctx: RunResponseContext): AsyncIterable<ResponseStreamEvent> {
-			const model = ctx.model ?? defaultModel
+			const model = ModelId.parse(ctx.model ?? defaultModel)
+			const provider: ConversationItemProvider = { type: "codex", model, account_id: ctx.accountId }
 			const totalUsage: ResponseUsage = {}
 
 			yield {
@@ -160,9 +163,7 @@ function createCodexHarnessAdapter(options: CodexHarnessAdapterOptions = {}): Ha
 											id: reasoningItemId,
 											type: "reasoning",
 											summary: "",
-											provider: "codex",
-											account_id: ctx.accountId,
-											model,
+											provider,
 											created_at: Date.now()
 										}
 									})
@@ -183,9 +184,7 @@ function createCodexHarnessAdapter(options: CodexHarnessAdapterOptions = {}): Ha
 											type: "message",
 											role: "assistant",
 											content: [{ type: "output_text", text: "" }],
-											provider: "codex",
-											account_id: ctx.accountId,
-											model,
+											provider,
 											created_at: Date.now()
 										}
 									})
@@ -202,9 +201,7 @@ function createCodexHarnessAdapter(options: CodexHarnessAdapterOptions = {}): Ha
 								id: reasoningItemId,
 								type: "reasoning",
 								summary: response.reasoningText,
-								provider: "codex",
-								account_id: ctx.accountId,
-								model,
+								provider,
 								created_at: Date.now()
 							}
 						})
@@ -217,9 +214,7 @@ function createCodexHarnessAdapter(options: CodexHarnessAdapterOptions = {}): Ha
 								type: "message",
 								role: "assistant",
 								content: [{ type: "output_text", text: response.outputText }],
-								provider: "codex",
-								account_id: ctx.accountId,
-								model,
+								provider,
 								created_at: Date.now()
 							}
 						})
@@ -269,9 +264,7 @@ function createCodexHarnessAdapter(options: CodexHarnessAdapterOptions = {}): Ha
 							name: call.name,
 							arguments: call.rawInput,
 							is_custom: isCustom,
-							provider: "codex",
-							account_id: ctx.accountId,
-							model,
+							provider,
 							created_at: Date.now()
 						}
 						yield { type: "response.output_item.added", item: callItem }

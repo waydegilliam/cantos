@@ -181,9 +181,11 @@ describe("createClaudeHarnessAdapter", () => {
 					type: "message",
 					role: "assistant",
 					content: [{ type: "output_text", text: "Hello from Codex!" }],
-					provider: "codex",
-					account_id: "acct_codex_1",
-					model: "gpt-6.2-sol",
+					provider: {
+						type: "codex",
+						model: "gpt-6.2-sol",
+						account_id: "acct_codex_1"
+					},
 					created_at: now
 				},
 				{
