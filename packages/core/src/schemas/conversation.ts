@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import { ConversationItem } from "./conversation-item.ts"
-import { ModelId, ModelThinkingLevel } from "./provider-models.ts"
+import { ModelId, ModelThinkingLevel } from "./provider-model.ts"
 
 const Conversation = z.object({
 	id: z.string(),

@@ -21,5 +21,5 @@ export {
 	ConversationMessageItem,
 	ConversationReasoningItem
 } from "./schemas/conversation-item.ts"
-export { DEFAULT_MODELS, ModelId, ModelThinkingLevel } from "./schemas/provider-models.ts"
+export { DEFAULT_MODELS, ModelId, ModelThinkingLevel } from "./schemas/provider-model.ts"
 export { Provider, ProviderAccount, ProviderAuthType } from "./schemas/provider.ts"
