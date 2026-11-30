@@ -21,4 +21,11 @@ export {
 	MessageItem,
 	ReasoningItem
 } from "./schemas/conversation-items.ts"
-export { AccountAuthKind, AccountSummary, DEFAULT_MODELS, ProviderKind, ThinkingLevel } from "./schemas/provider.ts"
+export {
+	AccountAuthKind,
+	AccountSummary,
+	DEFAULT_MODELS,
+	ModelId,
+	ProviderKind,
+	ThinkingLevel
+} from "./schemas/provider.ts"

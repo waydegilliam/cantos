@@ -1,14 +1,14 @@
 import { z } from "zod"
 
 import { ConversationItem } from "./conversation-items.ts"
-import { ThinkingLevel } from "./provider.ts"
+import { ModelId, ThinkingLevel } from "./provider.ts"
 
 const Conversation = z.object({
 	id: z.string(),
 	object: z.literal("conversation"),
 	title: z.string(),
 	default_account_id: z.string().optional(),
-	default_model: z.string().optional(),
+	default_model: ModelId.optional(),
 	metadata: z.record(z.string(), z.string()),
 	created_at: z.number().int(),
 	updated_at: z.number().int()
@@ -33,7 +33,7 @@ const CreateResponseRequest = z.object({
 	conversation: z.string().min(1),
 	input: z.union([z.string().min(1), z.array(ConversationItem).min(1)]),
 	account_id: z.string().min(1),
-	model: z.string().optional(),
+	model: ModelId.optional(),
 	thinking: ThinkingLevel.optional()
 })
 type CreateResponseRequest = z.infer<typeof CreateResponseRequest>

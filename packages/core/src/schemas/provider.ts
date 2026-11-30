@@ -25,9 +25,13 @@ const AccountSummary = z.object({
 })
 type AccountSummary = z.infer<typeof AccountSummary>
 
-const DEFAULT_MODELS: Readonly<Record<ProviderKind, readonly string[]>> = {
+const DEFAULT_MODELS = {
 	claude: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
 	codex: ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-luna"]
-}
+} as const satisfies Readonly<Record<ProviderKind, readonly [string, ...string[]]>>
 
-export { AccountAuthKind, AccountSummary, DEFAULT_MODELS, ProviderKind, ThinkingLevel }
+/** Supported model identifiers across all providers. */
+const ModelId = z.enum([...DEFAULT_MODELS.claude, ...DEFAULT_MODELS.codex])
+type ModelId = z.infer<typeof ModelId>
+
+export { AccountAuthKind, AccountSummary, DEFAULT_MODELS, ModelId, ProviderKind, ThinkingLevel }
