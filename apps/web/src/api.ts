@@ -7,7 +7,7 @@ import {
 	type AccountSummary,
 	type Conversation,
 	type ConversationDetail,
-	type ProviderId,
+	type ProviderKind,
 	ResponseStreamEventSchema,
 	type ResponseStreamEvent
 } from "@cantos/core"
@@ -49,7 +49,7 @@ async function listAccounts(): Promise<AccountSummary[]> {
 }
 
 async function connectApiKeyAccount(input: {
-	provider: ProviderId
+	provider: ProviderKind
 	label: string
 	apiKey: string
 }): Promise<AccountSummary> {
@@ -60,7 +60,7 @@ async function connectApiKeyAccount(input: {
 	return data.account
 }
 
-function startOauthAccount(input: { provider: ProviderId; label?: string }): Promise<OauthStartResult> {
+function startOauthAccount(input: { provider: ProviderKind; label?: string }): Promise<OauthStartResult> {
 	return jsonRequest("/api/accounts/oauth/start", OauthStartResultSchema, {
 		method: "POST",
 		body: JSON.stringify(input)

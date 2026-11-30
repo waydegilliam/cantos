@@ -1,4 +1,4 @@
-import type { ProviderId } from "@cantos/core"
+import type { ProviderKind } from "@cantos/core"
 
 import type { OauthStartResult } from "@/api"
 
@@ -9,7 +9,7 @@ function ApiKeyFields({
 	onChangeApiKey,
 	onSaveApiKey
 }: {
-	provider: ProviderId
+	provider: ProviderKind
 	apiKey: string
 	busy: boolean
 	onChangeApiKey: (value: string) => void
@@ -79,9 +79,9 @@ function ModeToggleBar({
 	onSelectProvider,
 	onSelectAuthKind
 }: {
-	provider: ProviderId
+	provider: ProviderKind
 	authKind: "oauth" | "api_key"
-	onSelectProvider: (next: ProviderId) => void
+	onSelectProvider: (next: ProviderKind) => void
 	onSelectAuthKind: (next: "oauth" | "api_key") => void
 }) {
 	const activeClassName = "rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-medium capitalize text-zinc-950"
@@ -123,7 +123,7 @@ function ModeToggleBar({
 }
 
 function AuthActionPanel(props: {
-	provider: ProviderId
+	provider: ProviderKind
 	authKind: "oauth" | "api_key"
 	apiKey: string
 	oauthFlow?: OauthStartResult
