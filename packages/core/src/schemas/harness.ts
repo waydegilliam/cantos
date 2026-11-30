@@ -15,6 +15,10 @@ type RunState = z.infer<typeof RunStateSchema>
 const TerminalRunStateSchema = z.enum(["complete", "interrupted", "failed"])
 type TerminalRunState = z.infer<typeof TerminalRunStateSchema>
 
+/** Configurable reasoning/thinking effort level passed to emulated harnesses. */
+const ThinkingLevelSchema = z.enum(["none", "low", "medium", "high", "xhigh", "max"])
+type ThinkingLevel = z.infer<typeof ThinkingLevelSchema>
+
 const TurnUsageSchema = z.object({
 	inputTokens: z.number().int().nonnegative().optional(),
 	outputTokens: z.number().int().nonnegative().optional(),
@@ -24,5 +28,12 @@ const TurnUsageSchema = z.object({
 })
 type TurnUsage = z.infer<typeof TurnUsageSchema>
 
-export { ExecutionTierSchema, HarnessIdSchema, RunStateSchema, TerminalRunStateSchema, TurnUsageSchema }
-export type { ExecutionTier, HarnessId, RunState, TerminalRunState, TurnUsage }
+export {
+	ExecutionTierSchema,
+	HarnessIdSchema,
+	RunStateSchema,
+	TerminalRunStateSchema,
+	ThinkingLevelSchema,
+	TurnUsageSchema
+}
+export type { ExecutionTier, HarnessId, RunState, TerminalRunState, ThinkingLevel, TurnUsage }

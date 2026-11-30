@@ -28,11 +28,13 @@ export {
 	HarnessIdSchema,
 	RunStateSchema,
 	TerminalRunStateSchema,
+	ThinkingLevelSchema,
 	TurnUsageSchema,
 	type ExecutionTier,
 	type HarnessId,
 	type RunState,
 	type TerminalRunState,
+	type ThinkingLevel,
 	type TurnUsage
 } from "./schemas/harness.ts"
 export {

@@ -1,5 +1,5 @@
 import type { ControlSignal, TurnStreamEvent } from "./schemas/events.ts"
-import type { ExecutionTier, HarnessId } from "./schemas/harness.ts"
+import type { ExecutionTier, HarnessId, ThinkingLevel } from "./schemas/harness.ts"
 import type { TurnRequest } from "./schemas/items.ts"
 
 /** Ephemeral stream event paired with its bus-assigned cursor ID. */
@@ -49,6 +49,8 @@ interface TurnExecutionContext {
 	readonly handoffContext?: string
 	readonly nativeSessionId?: string
 	readonly modelId?: string
+	readonly thinking?: ThinkingLevel
+	readonly accountId?: string
 	readonly virtualEnv: VirtualToolEnvironment
 	readonly abortSignal: AbortSignal
 }
