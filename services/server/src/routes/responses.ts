@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto"
 import {
 	type AccountCredential,
 	type ConversationItem,
-	CreateResponseRequestSchema,
+	CreateResponseRequest,
 	type HarnessAdapter,
 	type ProviderKind,
 	type VirtualToolEnvironment
@@ -59,7 +59,7 @@ function createResponsesRoutes(deps: ResponsesRouteDeps): Hono {
 	const activeRuns = new Map<string, AbortController>()
 
 	router.post("/", async (ctx) => {
-		const parsed = CreateResponseRequestSchema.safeParse(await ctx.req.json().catch(() => undefined))
+		const parsed = CreateResponseRequest.safeParse(await ctx.req.json().catch(() => undefined))
 		if (!parsed.success) {
 			return ctx.json({ error: parsed.error.message }, 400)
 		}

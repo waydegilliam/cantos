@@ -2,16 +2,16 @@ import type { CantosStore } from "#/database/store.ts"
 import { Hono } from "hono"
 import { z } from "zod"
 
-import { ConversationItemSchema, CreateConversationRequestSchema } from "@cantos/core"
+import { ConversationItem, CreateConversationRequest } from "@cantos/core"
 
-const UpdateConversationSchema = z.object({
+const UpdateConversation = z.object({
 	title: z.string().min(1).max(200).optional(),
 	default_account_id: z.string().optional(),
 	default_model: z.string().optional()
 })
 
-const AppendItemsSchema = z.object({
-	items: z.array(ConversationItemSchema).min(1)
+const AppendItems = z.object({
+	items: z.array(ConversationItem).min(1)
 })
 
 /** Registers OpenAI-Responses-API-style /v1/conversations routes. */
@@ -25,7 +25,7 @@ function createConversationsRoutes(store: CantosStore): Hono {
 
 	router.post("/", async (ctx) => {
 		const rawBody: unknown = await ctx.req.json().catch(() => ({}))
-		const parsed = CreateConversationRequestSchema.safeParse(rawBody)
+		const parsed = CreateConversationRequest.safeParse(rawBody)
 		if (!parsed.success) {
 			return ctx.json({ error: parsed.error.message }, 400)
 		}
@@ -47,7 +47,7 @@ function createConversationsRoutes(store: CantosStore): Hono {
 	})
 
 	router.patch("/:id", async (ctx) => {
-		const parsed = UpdateConversationSchema.safeParse(await ctx.req.json().catch(() => undefined))
+		const parsed = UpdateConversation.safeParse(await ctx.req.json().catch(() => undefined))
 		if (!parsed.success) {
 			return ctx.json({ error: parsed.error.message }, 400)
 		}
@@ -75,7 +75,7 @@ function createConversationsRoutes(store: CantosStore): Hono {
 		if (conversation === undefined) {
 			return ctx.json({ error: "Conversation not found" }, 404)
 		}
-		const parsed = AppendItemsSchema.safeParse(await ctx.req.json().catch(() => undefined))
+		const parsed = AppendItems.safeParse(await ctx.req.json().catch(() => undefined))
 		if (!parsed.success) {
 			return ctx.json({ error: parsed.error.message }, 400)
 		}
