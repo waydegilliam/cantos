@@ -1,8 +1,10 @@
 import { serve } from "@hono/node-server"
 
 import type { VirtualToolEnvironment } from "@cantos/core"
+import { createAntigravityHarnessAdapter } from "@cantos/harness-antigravity"
+import { createClaudeHarnessAdapter } from "@cantos/harness-claude"
+import { createCodexHarnessAdapter } from "@cantos/harness-codex"
 
-import { ClaudeHarnessAdapter } from "./adapters/claude/adapter.ts"
 import { PiHarnessAdapter } from "./adapters/pi/adapter.ts"
 import { AdapterRegistry } from "./adapters/registry.ts"
 import { createServerApp } from "./app.ts"
@@ -26,7 +28,12 @@ await bootstrapDatabase({
 
 const store = new PostgresStore(engine.db)
 const bus = new RedisLiveEventBus(settings.redisUrl)
-const adapters = new AdapterRegistry([new ClaudeHarnessAdapter(), new PiHarnessAdapter()])
+const adapters = new AdapterRegistry([
+	createClaudeHarnessAdapter(),
+	createCodexHarnessAdapter(),
+	createAntigravityHarnessAdapter(),
+	new PiHarnessAdapter()
+])
 const virtualEnvs = new Map<string, VirtualToolEnvironment>()
 
 function getVirtualEnv(threadPublicId: string): VirtualToolEnvironment {
