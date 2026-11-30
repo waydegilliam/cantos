@@ -12,8 +12,7 @@ import { dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
 
 import {
-	ResponseStreamEventSchema,
-	type ResponseStreamEvent,
+	ResponseStreamEvent,
 	type RunResponseContext,
 	type VirtualToolEnvironment
 } from "@cantos/core"
@@ -199,7 +198,7 @@ describe("createClaudeHarnessAdapter", () => {
 
 		const events: ResponseStreamEvent[] = []
 		for await (const event of adapter.streamResponse(ctx)) {
-			expect(ResponseStreamEventSchema.safeParse(event).success).toBe(true)
+			expect(ResponseStreamEvent.safeParse(event).success).toBe(true)
 			events.push(event)
 		}
 
