@@ -1,17 +1,17 @@
 import { z } from "zod"
 
 import {
-	AccountSummary,
 	Conversation,
 	ConversationDetail,
 	type ModelId,
-	type ProviderKind,
+	Provider,
+	ProviderAccount,
 	ResponseStreamEvent
 } from "@cantos/core"
 
 const OauthStartResult = z.object({
 	flowId: z.string(),
-	provider: z.enum(["claude", "codex"]),
+	provider: Provider,
 	mode: z.enum(["manual_code", "loopback"]),
 	authorizeUrl: z.string()
 })
@@ -19,10 +19,10 @@ type OauthStartResult = z.infer<typeof OauthStartResult>
 
 const OauthStatusResult = z.object({
 	flowId: z.string(),
-	provider: z.enum(["claude", "codex"]),
+	provider: Provider,
 	mode: z.enum(["manual_code", "loopback"]),
 	status: z.enum(["pending", "completed", "failed"]),
-	account: AccountSummary.optional(),
+	account: ProviderAccount.optional(),
 	error: z.string().optional()
 })
 type OauthStatusResult = z.infer<typeof OauthStatusResult>
@@ -40,32 +40,32 @@ async function jsonRequest<TValue>(url: string, schema: z.ZodType<TValue>, init?
 	return schema.parse(await response.json())
 }
 
-async function listAccounts(): Promise<AccountSummary[]> {
-	const data = await jsonRequest("/api/accounts", z.object({ accounts: z.array(AccountSummary) }))
+async function listAccounts(): Promise<ProviderAccount[]> {
+	const data = await jsonRequest("/api/accounts", z.object({ accounts: z.array(ProviderAccount) }))
 	return data.accounts
 }
 
 async function connectApiKeyAccount(input: {
-	provider: ProviderKind
+	provider: Provider
 	label: string
 	apiKey: string
-}): Promise<AccountSummary> {
-	const data = await jsonRequest("/api/accounts/api-key", z.object({ account: AccountSummary }), {
+}): Promise<ProviderAccount> {
+	const data = await jsonRequest("/api/accounts/api-key", z.object({ account: ProviderAccount }), {
 		method: "POST",
 		body: JSON.stringify(input)
 	})
 	return data.account
 }
 
-function startOauthAccount(input: { provider: ProviderKind; label?: string }): Promise<OauthStartResult> {
+function startOauthAccount(input: { provider: Provider; label?: string }): Promise<OauthStartResult> {
 	return jsonRequest("/api/accounts/oauth/start", OauthStartResult, {
 		method: "POST",
 		body: JSON.stringify(input)
 	})
 }
 
-async function completeClaudeOauth(input: { flowId: string; code: string; label?: string }): Promise<AccountSummary> {
-	const data = await jsonRequest("/api/accounts/oauth/complete", z.object({ account: AccountSummary }), {
+async function completeClaudeOauth(input: { flowId: string; code: string; label?: string }): Promise<ProviderAccount> {
+	const data = await jsonRequest("/api/accounts/oauth/complete", z.object({ account: ProviderAccount }), {
 		method: "POST",
 		body: JSON.stringify(input)
 	})
