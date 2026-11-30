@@ -6,6 +6,7 @@ import type {
 	Conversation,
 	ConversationDetail,
 	ConversationItem,
+	ModelId,
 	ProviderKind
 } from "@cantos/core"
 
@@ -41,14 +42,14 @@ interface UpdateAccountTokensInput {
 interface CreateConversationInput {
 	title?: string
 	defaultAccountId?: string
-	defaultModel?: string
+	defaultModel?: ModelId
 	metadata?: Record<string, string>
 }
 
 interface UpdateConversationInput {
 	title?: string
 	defaultAccountId?: string
-	defaultModel?: string
+	defaultModel?: ModelId
 }
 
 /** Persistence contract for singleplayer accounts, conversations, and flat Responses-API items. */

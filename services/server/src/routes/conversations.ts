@@ -2,12 +2,12 @@ import type { CantosStore } from "#/database/store.ts"
 import { Hono } from "hono"
 import { z } from "zod"
 
-import { ConversationItem, CreateConversationRequest } from "@cantos/core"
+import { ConversationItem, CreateConversationRequest, ModelId } from "@cantos/core"
 
 const UpdateConversation = z.object({
 	title: z.string().min(1).max(200).optional(),
 	default_account_id: z.string().optional(),
-	default_model: z.string().optional()
+	default_model: ModelId.optional()
 })
 
 const AppendItems = z.object({

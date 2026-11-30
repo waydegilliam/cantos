@@ -18,6 +18,7 @@ import type {
 	Conversation,
 	ConversationDetail,
 	ConversationItem,
+	ModelId,
 	ProviderKind
 } from "@cantos/core"
 
@@ -41,7 +42,7 @@ function mapConversationRow(row: typeof conversationsTable.$inferSelect): Conver
 		object: "conversation",
 		title: row.title,
 		default_account_id: row.defaultAccountId ?? undefined,
-		default_model: row.defaultModel ?? undefined,
+		default_model: (row.defaultModel as ModelId | null) ?? undefined,
 		metadata: row.metadata,
 		created_at: row.createdAt,
 		updated_at: row.updatedAt
