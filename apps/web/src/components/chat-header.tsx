@@ -1,12 +1,12 @@
-import { type AccountSummary, DEFAULT_MODELS } from "@cantos/core"
+import { type AccountSummary, DEFAULT_MODELS, type ModelId } from "@cantos/core"
 
 interface ChatHeaderProps {
 	title: string
 	accounts: readonly AccountSummary[]
 	selectedAccountId?: string
-	selectedModel?: string
+	selectedModel?: ModelId
 	onChangeAccount: (accountId: string) => void
-	onChangeModel: (model: string) => void
+	onChangeModel: (model: ModelId) => void
 }
 
 function AccountSelect({
@@ -43,9 +43,9 @@ function ModelSelect({
 	selectedModel,
 	onChangeModel
 }: {
-	models: readonly string[]
-	selectedModel?: string
-	onChangeModel: (model: string) => void
+	models: readonly ModelId[]
+	selectedModel?: ModelId
+	onChangeModel: (model: ModelId) => void
 }) {
 	if (models.length === 0) {
 		return false
@@ -54,7 +54,7 @@ function ModelSelect({
 		<select
 			aria-label="Model"
 			value={selectedModel ?? models[0] ?? ""}
-			onChange={(event) => onChangeModel(event.target.value)}
+			onChange={(event) => onChangeModel(event.target.value as ModelId)}
 			className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200"
 		>
 			{models.map((model) => (

@@ -4,6 +4,7 @@ import {
 	AccountSummary,
 	Conversation,
 	ConversationDetail,
+	type ModelId,
 	type ProviderKind,
 	ResponseStreamEvent
 } from "@cantos/core"
@@ -89,7 +90,7 @@ async function listConversations(): Promise<Conversation[]> {
 function createConversation(input?: {
 	title?: string
 	default_account_id?: string
-	default_model?: string
+	default_model?: ModelId
 }): Promise<Conversation> {
 	return jsonRequest("/v1/conversations", Conversation, {
 		method: "POST",
@@ -153,7 +154,7 @@ async function pumpSseReader(state: SsePumpState): Promise<void> {
 
 /** Streams POST /v1/responses SSE frames for a conversation turn. */
 async function streamConversationResponse(
-	input: { conversation: string; input: string; account_id: string; model?: string },
+	input: { conversation: string; input: string; account_id: string; model?: ModelId },
 	onEvent: (event: ResponseStreamEvent) => void,
 	signal?: AbortSignal
 ): Promise<void> {
