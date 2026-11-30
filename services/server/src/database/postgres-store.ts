@@ -196,14 +196,15 @@ class PostgresStore implements CantosStore {
 		const values = items.map((item) => {
 			const seq = nextSeq
 			nextSeq += 1
+			const provider = "provider" in item ? item.provider : undefined
 			return {
 				id: item.id,
 				conversationId,
 				seq,
 				type: item.type,
-				provider: "provider" in item ? item.provider : undefined,
-				accountId: "account_id" in item ? item.account_id : undefined,
-				model: "model" in item ? item.model : undefined,
+				provider: provider?.type,
+				accountId: provider?.account_id,
+				model: provider?.model,
 				payload: item,
 				createdAt: item.created_at
 			}

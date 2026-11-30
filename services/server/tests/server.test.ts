@@ -3,14 +3,15 @@ import { MemoryStore } from "#/database/memory-store.ts"
 import { JustBashVirtualEnvironment } from "#/runtime/virtual-env.ts"
 import { describe, expect, it } from "vitest"
 
-import type { ConversationDetail, HarnessAdapter, ResponseStreamEvent } from "@cantos/core"
+import { type ConversationDetail, type HarnessAdapter, ModelId, type ResponseStreamEvent } from "@cantos/core"
 
 function createFakeAdapter(id: "claude" | "codex", replyPrefix: string): HarnessAdapter {
 	return {
 		id,
 		async *streamResponse(ctx) {
 			await Promise.resolve()
-			const model = ctx.model ?? (id === "claude" ? "claude-opus-5-5" : "gpt-6.2-sol")
+			const model = ModelId.parse(ctx.model ?? (id === "claude" ? "claude-opus-5-5" : "gpt-6.2-sol"))
+			const provider = { type: id, model, account_id: ctx.accountId }
 			yield {
 				type: "response.created",
 				response_id: ctx.responseId,
@@ -28,9 +29,7 @@ function createFakeAdapter(id: "claude" | "codex", replyPrefix: string): Harness
 					type: "message",
 					role: "assistant",
 					content: [{ type: "output_text", text: "" }],
-					provider: id,
-					account_id: ctx.accountId,
-					model,
+					provider,
 					created_at: Date.now()
 				}
 			}
@@ -42,9 +41,7 @@ function createFakeAdapter(id: "claude" | "codex", replyPrefix: string): Harness
 					type: "message",
 					role: "assistant",
 					content: [{ type: "output_text", text }],
-					provider: id,
-					account_id: ctx.accountId,
-					model,
+					provider,
 					created_at: Date.now()
 				}
 			}
@@ -132,11 +129,11 @@ describe("Singleplayer @cantos/server routes", () => {
 		const detail = (await detailRes.json()) as ConversationDetail
 		expect(detail.title).toBe("Hello Claude")
 		expect(detail.items).toHaveLength(4)
-		expect(detail.items[1]).toMatchObject({ type: "message", role: "assistant", provider: "claude" })
+		expect(detail.items[1]).toMatchObject({ type: "message", role: "assistant", provider: { type: "claude" } })
 		expect(detail.items[3]).toMatchObject({
 			type: "message",
 			role: "assistant",
-			provider: "codex",
+			provider: { type: "codex" },
 			content: [{ type: "output_text", text: "Codex reply (seen 3 items)" }]
 		})
 	})
