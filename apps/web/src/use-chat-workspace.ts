@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 
-import { type AccountSummary, type Conversation, type ConversationItem, DEFAULT_MODELS } from "@cantos/core"
+import {
+	type AccountSummary,
+	type Conversation,
+	type ConversationItem,
+	DEFAULT_MODELS,
+	type ModelId
+} from "@cantos/core"
 
 import {
 	cancelResponse,
@@ -32,7 +38,7 @@ async function runStreamingTurn(opts: {
 	conversationId: string
 	text: string
 	accountId: string
-	model?: string
+	model?: ModelId
 	refs: WorkspaceRefs
 	onItemsUpdate: (updater: (prev: ConversationItem[]) => ConversationItem[]) => void
 	onError: (message: string) => void
@@ -66,7 +72,7 @@ async function runStreamingTurn(opts: {
 function useAccountsState() {
 	const [accounts, setAccounts] = useState<AccountSummary[]>([])
 	const [selectedAccountId, setSelectedAccountId] = useState<string | undefined>(undefined)
-	const [selectedModel, setSelectedModel] = useState<string | undefined>(undefined)
+	const [selectedModel, setSelectedModel] = useState<ModelId | undefined>(undefined)
 
 	const handleRefreshAccounts = useCallback(async () => {
 		const list = await listAccounts()
@@ -101,7 +107,7 @@ function useAccountsState() {
 
 function useConversationsState(
 	setSelectedAccountId: (id: string) => void,
-	setSelectedModel: (model: string) => void,
+	setSelectedModel: (model: ModelId) => void,
 	setErrorMessage: (message: string | undefined) => void
 ) {
 	const [conversations, setConversations] = useState<Conversation[]>([])
