@@ -52,7 +52,7 @@ class MemoryStore implements CantosStore {
 			existing.providerAccountId = tokens.providerAccountId ?? existing.providerAccountId
 			existing.credentials = {
 				...existing.credentials,
-				kind: "oauth",
+				type: "oauth",
 				accessToken: tokens.accessToken,
 				refreshToken: tokens.refreshToken ?? existing.credentials.refreshToken,
 				expiresAt: tokens.expiresAt ?? existing.credentials.expiresAt

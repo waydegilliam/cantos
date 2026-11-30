@@ -68,7 +68,7 @@ function createAccountsRoutes(store: CantosStore, fetchImpl: typeof fetch = fetc
 			authType: "api_key",
 			label: parsed.data.label,
 			credentials: {
-				kind: "api_key",
+				type: "api_key",
 				apiKey: parsed.data.apiKey,
 				baseUrl: parsed.data.baseUrl
 			}
@@ -118,7 +118,7 @@ function createAccountsRoutes(store: CantosStore, fetchImpl: typeof fetch = fetc
 					email: tokens.email,
 					providerAccountId: tokens.providerAccountId,
 					credentials: {
-						kind: "oauth",
+						type: "oauth",
 						accessToken: tokens.accessToken,
 						refreshToken: tokens.refreshToken,
 						expiresAt: tokens.expiresAt
@@ -156,7 +156,7 @@ function createAccountsRoutes(store: CantosStore, fetchImpl: typeof fetch = fetc
 				authType: "oauth",
 				label: parsed.data.label ?? flow.label,
 				credentials: {
-					kind: "oauth",
+					type: "oauth",
 					accessToken: tokens.accessToken,
 					refreshToken: tokens.refreshToken,
 					expiresAt: tokens.expiresAt

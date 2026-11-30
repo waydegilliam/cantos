@@ -19,15 +19,15 @@ interface ResponsesRouteDeps {
 }
 
 function buildAccountCredential(account: AccountRecord, store: CantosStore): AccountCredential {
-	if (account.credentials.kind === "api_key") {
+	if (account.credentials.type === "api_key") {
 		return {
-			kind: "api_key",
+			type: "api_key",
 			apiKey: account.credentials.apiKey ?? "",
 			baseUrl: account.credentials.baseUrl
 		}
 	}
 	return {
-		kind: "oauth",
+		type: "oauth",
 		accessToken: account.credentials.accessToken ?? "",
 		refreshToken: account.credentials.refreshToken,
 		expiresAt: account.credentials.expiresAt,
