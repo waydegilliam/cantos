@@ -3,19 +3,19 @@ import { Hono } from "hono"
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
 
-import { type AccountSummary, ProviderIdSchema } from "@cantos/core"
+import { type AccountSummary, ProviderKindSchema } from "@cantos/core"
 import { completeClaudeSubscriptionLogin, startClaudeSubscriptionLogin } from "@cantos/harness-claude"
 import { startChatGptLogin } from "@cantos/harness-codex"
 
 const ConnectApiKeySchema = z.object({
-	provider: ProviderIdSchema,
+	provider: ProviderKindSchema,
 	label: z.string().min(1).max(120),
 	apiKey: z.string().min(1),
 	baseUrl: z.url().optional()
 })
 
 const StartOauthSchema = z.object({
-	provider: ProviderIdSchema,
+	provider: ProviderKindSchema,
 	label: z.string().min(1).max(120).optional()
 })
 

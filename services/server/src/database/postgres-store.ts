@@ -18,13 +18,13 @@ import type {
 	Conversation,
 	ConversationDetail,
 	ConversationItem,
-	ProviderId
+	ProviderKind
 } from "@cantos/core"
 
 function mapAccountRow(row: typeof accountsTable.$inferSelect): AccountRecord {
 	return {
 		id: row.id,
-		provider: row.provider as ProviderId,
+		provider: row.provider as ProviderKind,
 		authKind: row.authKind as AccountAuthKind,
 		label: row.label,
 		email: row.email ?? undefined,
