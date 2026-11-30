@@ -1,32 +1,32 @@
 import { z } from "zod"
 
-import { ConversationItemSchema } from "./items.ts"
-import { ProviderKindSchema } from "./provider.ts"
+import { ConversationItem } from "./items.ts"
+import { ProviderKind } from "./provider.ts"
 
-const ResponseTerminalStatusSchema = z.enum(["completed", "cancelled", "failed"])
-type ResponseTerminalStatus = z.infer<typeof ResponseTerminalStatusSchema>
+const ResponseTerminalStatus = z.enum(["completed", "cancelled", "failed"])
+type ResponseTerminalStatus = z.infer<typeof ResponseTerminalStatus>
 
 /** Token usage accounting for a single response turn. */
-const ResponseUsageSchema = z.object({
+const ResponseUsage = z.object({
 	input_tokens: z.number().int().nonnegative().optional(),
 	output_tokens: z.number().int().nonnegative().optional(),
 	cached_tokens: z.number().int().nonnegative().optional(),
 	reasoning_tokens: z.number().int().nonnegative().optional()
 })
-type ResponseUsage = z.infer<typeof ResponseUsageSchema>
+type ResponseUsage = z.infer<typeof ResponseUsage>
 
-const ResponseStreamEventSchema = z.discriminatedUnion("type", [
+const ResponseStreamEvent = z.discriminatedUnion("type", [
 	z.object({
 		type: z.literal("response.created"),
 		response_id: z.string(),
 		conversation_id: z.string(),
-		provider: ProviderKindSchema,
+		provider: ProviderKind,
 		account_id: z.string(),
 		model: z.string()
 	}),
 	z.object({
 		type: z.literal("response.output_item.added"),
-		item: ConversationItemSchema
+		item: ConversationItem
 	}),
 	z.object({
 		type: z.literal("response.output_text.delta"),
@@ -40,17 +40,16 @@ const ResponseStreamEventSchema = z.discriminatedUnion("type", [
 	}),
 	z.object({
 		type: z.literal("response.output_item.done"),
-		item: ConversationItemSchema
+		item: ConversationItem
 	}),
 	z.object({
 		type: z.literal("response.completed"),
 		response_id: z.string(),
-		status: ResponseTerminalStatusSchema,
-		usage: ResponseUsageSchema.optional(),
+		status: ResponseTerminalStatus,
+		usage: ResponseUsage.optional(),
 		error: z.string().optional()
 	})
 ])
-type ResponseStreamEvent = z.infer<typeof ResponseStreamEventSchema>
+type ResponseStreamEvent = z.infer<typeof ResponseStreamEvent>
 
-export { ResponseStreamEventSchema, ResponseTerminalStatusSchema, ResponseUsageSchema }
-export type { ResponseStreamEvent, ResponseTerminalStatus, ResponseUsage }
+export { ResponseStreamEvent, ResponseTerminalStatus, ResponseUsage }

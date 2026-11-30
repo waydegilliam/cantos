@@ -1,39 +1,39 @@
 import { z } from "zod"
 
-import { ProviderKindSchema } from "./provider.ts"
+import { ProviderKind } from "./provider.ts"
 
-const MessageContentPartSchema = z.discriminatedUnion("type", [
+const MessageContentPart = z.discriminatedUnion("type", [
 	z.object({ type: z.literal("input_text"), text: z.string() }),
 	z.object({ type: z.literal("output_text"), text: z.string() })
 ])
-type MessageContentPart = z.infer<typeof MessageContentPartSchema>
+type MessageContentPart = z.infer<typeof MessageContentPart>
 
 const ItemAttributionFields = {
-	provider: ProviderKindSchema.optional(),
+	provider: ProviderKind.optional(),
 	account_id: z.string().optional(),
 	model: z.string().optional(),
 	created_at: z.number().int()
 }
 
-const MessageItemSchema = z.object({
+const MessageItem = z.object({
 	id: z.string(),
 	type: z.literal("message"),
 	role: z.enum(["user", "assistant", "system", "developer"]),
-	content: z.array(MessageContentPartSchema),
+	content: z.array(MessageContentPart),
 	...ItemAttributionFields
 })
-type MessageItem = z.infer<typeof MessageItemSchema>
+type MessageItem = z.infer<typeof MessageItem>
 
-const ReasoningItemSchema = z.object({
+const ReasoningItem = z.object({
 	id: z.string(),
 	type: z.literal("reasoning"),
 	summary: z.string(),
 	signature: z.string().optional(),
 	...ItemAttributionFields
 })
-type ReasoningItem = z.infer<typeof ReasoningItemSchema>
+type ReasoningItem = z.infer<typeof ReasoningItem>
 
-const FunctionCallItemSchema = z.object({
+const FunctionCallItem = z.object({
 	id: z.string(),
 	type: z.literal("function_call"),
 	call_id: z.string(),
@@ -42,9 +42,9 @@ const FunctionCallItemSchema = z.object({
 	is_custom: z.boolean().optional(),
 	...ItemAttributionFields
 })
-type FunctionCallItem = z.infer<typeof FunctionCallItemSchema>
+type FunctionCallItem = z.infer<typeof FunctionCallItem>
 
-const FunctionCallOutputItemSchema = z.object({
+const FunctionCallOutputItem = z.object({
 	id: z.string(),
 	type: z.literal("function_call_output"),
 	call_id: z.string(),
@@ -53,25 +53,17 @@ const FunctionCallOutputItemSchema = z.object({
 	duration_ms: z.number().int().nonnegative().optional(),
 	created_at: z.number().int()
 })
-type FunctionCallOutputItem = z.infer<typeof FunctionCallOutputItemSchema>
+type FunctionCallOutputItem = z.infer<typeof FunctionCallOutputItem>
 
-const ConversationItemSchema = z.discriminatedUnion("type", [
-	MessageItemSchema,
-	ReasoningItemSchema,
-	FunctionCallItemSchema,
-	FunctionCallOutputItemSchema
+const ConversationItem = z.discriminatedUnion("type", [
+	MessageItem,
+	ReasoningItem,
+	FunctionCallItem,
+	FunctionCallOutputItem
 ])
-type ConversationItem = z.infer<typeof ConversationItemSchema>
+type ConversationItem = z.infer<typeof ConversationItem>
 
 export {
-	ConversationItemSchema,
-	FunctionCallItemSchema,
-	FunctionCallOutputItemSchema,
-	MessageContentPartSchema,
-	MessageItemSchema,
-	ReasoningItemSchema
-}
-export type {
 	ConversationItem,
 	FunctionCallItem,
 	FunctionCallOutputItem,

@@ -1,9 +1,9 @@
 import { z } from "zod"
 
-import { ConversationItemSchema } from "./items.ts"
-import { ThinkingLevelSchema } from "./provider.ts"
+import { ConversationItem } from "./items.ts"
+import { ThinkingLevel } from "./provider.ts"
 
-const ConversationSchema = z.object({
+const Conversation = z.object({
 	id: z.string(),
 	object: z.literal("conversation"),
 	title: z.string(),
@@ -13,30 +13,29 @@ const ConversationSchema = z.object({
 	created_at: z.number().int(),
 	updated_at: z.number().int()
 })
-type Conversation = z.infer<typeof ConversationSchema>
+type Conversation = z.infer<typeof Conversation>
 
-const ConversationDetailSchema = ConversationSchema.extend({
-	items: z.array(ConversationItemSchema)
+const ConversationDetail = Conversation.extend({
+	items: z.array(ConversationItem)
 })
-type ConversationDetail = z.infer<typeof ConversationDetailSchema>
+type ConversationDetail = z.infer<typeof ConversationDetail>
 
-const CreateConversationRequestSchema = ConversationSchema.pick({
+const CreateConversationRequest = Conversation.pick({
 	default_account_id: true,
 	default_model: true,
 	metadata: true
 })
 	.partial()
 	.extend({ title: z.string().max(200).optional() })
-type CreateConversationRequest = z.infer<typeof CreateConversationRequestSchema>
+type CreateConversationRequest = z.infer<typeof CreateConversationRequest>
 
-const CreateResponseRequestSchema = z.object({
+const CreateResponseRequest = z.object({
 	conversation: z.string().min(1),
-	input: z.union([z.string().min(1), z.array(ConversationItemSchema).min(1)]),
+	input: z.union([z.string().min(1), z.array(ConversationItem).min(1)]),
 	account_id: z.string().min(1),
 	model: z.string().optional(),
-	thinking: ThinkingLevelSchema.optional()
+	thinking: ThinkingLevel.optional()
 })
-type CreateResponseRequest = z.infer<typeof CreateResponseRequestSchema>
+type CreateResponseRequest = z.infer<typeof CreateResponseRequest>
 
-export { ConversationDetailSchema, ConversationSchema, CreateConversationRequestSchema, CreateResponseRequestSchema }
-export type { Conversation, ConversationDetail, CreateConversationRequest, CreateResponseRequest }
+export { Conversation, ConversationDetail, CreateConversationRequest, CreateResponseRequest }
