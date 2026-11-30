@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { ProviderIdSchema } from "./provider.ts"
+import { ProviderKindSchema } from "./provider.ts"
 
 const MessageContentPartSchema = z.discriminatedUnion("type", [
 	z.object({ type: z.literal("input_text"), text: z.string() }),
@@ -9,7 +9,7 @@ const MessageContentPartSchema = z.discriminatedUnion("type", [
 type MessageContentPart = z.infer<typeof MessageContentPartSchema>
 
 const ItemAttributionFields = {
-	provider: ProviderIdSchema.optional(),
+	provider: ProviderKindSchema.optional(),
 	account_id: z.string().optional(),
 	model: z.string().optional(),
 	created_at: z.number().int()

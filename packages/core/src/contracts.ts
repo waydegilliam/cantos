@@ -1,6 +1,6 @@
 import type { ResponseStreamEvent } from "./schemas/events.ts"
 import type { ConversationItem } from "./schemas/items.ts"
-import type { ProviderId, ThinkingLevel } from "./schemas/provider.ts"
+import type { ProviderKind, ThinkingLevel } from "./schemas/provider.ts"
 
 /** Rotated OAuth tokens reported back to the account store after a refresh. */
 interface RefreshedOauthTokens {
@@ -57,7 +57,7 @@ interface RunResponseContext {
 
 /** Emulated native harness contract streaming OpenAI Responses-API-style events. */
 interface HarnessAdapter {
-	readonly id: ProviderId
+	readonly id: ProviderKind
 	streamResponse: (ctx: RunResponseContext) => AsyncIterable<ResponseStreamEvent>
 }
 

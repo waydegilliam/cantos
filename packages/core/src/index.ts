@@ -42,10 +42,10 @@ export {
 	AccountAuthKindSchema,
 	AccountSummarySchema,
 	DEFAULT_MODELS,
-	ProviderIdSchema,
+	ProviderKindSchema,
 	ThinkingLevelSchema,
 	type AccountAuthKind,
 	type AccountSummary,
-	type ProviderId,
+	type ProviderKind,
 	type ThinkingLevel
 } from "./schemas/provider.ts"

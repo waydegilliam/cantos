@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import { ConversationItemSchema } from "./items.ts"
-import { ProviderIdSchema } from "./provider.ts"
+import { ProviderKindSchema } from "./provider.ts"
 
 const ResponseTerminalStatusSchema = z.enum(["completed", "cancelled", "failed"])
 type ResponseTerminalStatus = z.infer<typeof ResponseTerminalStatusSchema>
@@ -20,7 +20,7 @@ const ResponseStreamEventSchema = z.discriminatedUnion("type", [
 		type: z.literal("response.created"),
 		response_id: z.string(),
 		conversation_id: z.string(),
-		provider: ProviderIdSchema,
+		provider: ProviderKindSchema,
 		account_id: z.string(),
 		model: z.string()
 	}),
