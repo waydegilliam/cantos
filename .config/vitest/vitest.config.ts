@@ -28,6 +28,22 @@ const projects: TestProjectConfiguration[] = [
 		root: "packages/core"
 	}),
 	definePackageProject({
+		name: "harness-runtime",
+		root: "packages/harness-runtime"
+	}),
+	definePackageProject({
+		name: "harness-claude",
+		root: "packages/harness-claude"
+	}),
+	definePackageProject({
+		name: "harness-codex",
+		root: "packages/harness-codex"
+	}),
+	definePackageProject({
+		name: "harness-antigravity",
+		root: "packages/harness-antigravity"
+	}),
+	definePackageProject({
 		name: "server",
 		root: "services/server"
 	}),

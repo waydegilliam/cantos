@@ -14,8 +14,10 @@
 		"db:setup": "node src/database/setup.ts"
 	},
 	"dependencies": {
-		"@anthropic-ai/claude-agent-sdk": "catalog:",
 		"@cantos/core": "workspace:*",
+		"@cantos/harness-antigravity": "workspace:*",
+		"@cantos/harness-claude": "workspace:*",
+		"@cantos/harness-codex": "workspace:*",
 		"@hono/node-server": "catalog:",
 		"@hono/node-ws": "catalog:",
 		"@earendil-works/pi-ai": "catalog:",
