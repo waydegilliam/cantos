@@ -71,8 +71,8 @@ interface CantosStore {
 function toProviderAccount(record: AccountRecord): ProviderAccount {
 	return {
 		id: record.id,
-		provider: record.provider,
-		provider_account_id: record.providerAccountId,
+		type: record.provider,
+		account_id: record.providerAccountId,
 		auth_type: record.authType,
 		label: record.label,
 		email: record.email,
