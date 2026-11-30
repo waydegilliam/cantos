@@ -34,7 +34,9 @@ function MessageBubble({ item }: { item: Extract<ConversationItem, { type: "mess
 	return (
 		<div className={wrapperClassName}>
 			<div className={bubbleClassName}>
-				{item.role === "assistant" && <ProviderBadge provider={item.provider} model={item.model} />}
+				{item.role === "assistant" && (
+					<ProviderBadge provider={item.provider.type} model={item.provider.model} />
+				)}
 				<div>{text || "…"}</div>
 			</div>
 		</div>
@@ -45,7 +47,7 @@ function ReasoningBlock({ item }: { item: Extract<ConversationItem, { type: "rea
 	return (
 		<details className="max-w-3xl rounded-xl border border-zinc-800/80 bg-zinc-950/80 px-3.5 py-2 text-xs text-zinc-400">
 			<summary className="cursor-pointer font-medium text-zinc-300 select-none">
-				Reasoning ({item.provider})
+				Reasoning ({item.provider.type})
 			</summary>
 			<pre className="mt-2 font-sans text-xs whitespace-pre-wrap text-zinc-400">{item.summary}</pre>
 		</details>
