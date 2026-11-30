@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import {
-	type AccountSummary,
 	type Conversation,
 	type ConversationItem,
 	DEFAULT_MODELS,
-	type ModelId
+	type ModelId,
+	type ProviderAccount
 } from "@cantos/core"
 
 import {
@@ -70,7 +70,7 @@ async function runStreamingTurn(opts: {
 }
 
 function useAccountsState() {
-	const [accounts, setAccounts] = useState<AccountSummary[]>([])
+	const [accounts, setAccounts] = useState<ProviderAccount[]>([])
 	const [selectedAccountId, setSelectedAccountId] = useState<string | undefined>(undefined)
 	const [selectedModel, setSelectedModel] = useState<ModelId | undefined>(undefined)
 

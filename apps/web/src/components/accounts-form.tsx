@@ -1,4 +1,4 @@
-import type { ProviderKind } from "@cantos/core"
+import type { Provider, ProviderAuthType } from "@cantos/core"
 
 import type { OauthStartResult } from "@/api"
 
@@ -9,7 +9,7 @@ function ApiKeyFields({
 	onChangeApiKey,
 	onSaveApiKey
 }: {
-	provider: ProviderKind
+	provider: Provider
 	apiKey: string
 	busy: boolean
 	onChangeApiKey: (value: string) => void
@@ -75,14 +75,14 @@ function ManualCodeFields({
 
 function ModeToggleBar({
 	provider,
-	authKind,
+	authType,
 	onSelectProvider,
-	onSelectAuthKind
+	onSelectAuthType
 }: {
-	provider: ProviderKind
-	authKind: "oauth" | "api_key"
-	onSelectProvider: (next: ProviderKind) => void
-	onSelectAuthKind: (next: "oauth" | "api_key") => void
+	provider: Provider
+	authType: ProviderAuthType
+	onSelectProvider: (next: Provider) => void
+	onSelectAuthType: (next: ProviderAuthType) => void
 }) {
 	const activeClassName = "rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-medium capitalize text-zinc-950"
 	const idleClassName =
@@ -105,15 +105,15 @@ function ModeToggleBar({
 			<div className="ml-auto flex gap-2">
 				<button
 					type="button"
-					onClick={() => onSelectAuthKind("oauth")}
-					className={authKind === "oauth" ? authActiveClassName : authIdleClassName}
+					onClick={() => onSelectAuthType("oauth")}
+					className={authType === "oauth" ? authActiveClassName : authIdleClassName}
 				>
 					OAuth
 				</button>
 				<button
 					type="button"
-					onClick={() => onSelectAuthKind("api_key")}
-					className={authKind === "api_key" ? authActiveClassName : authIdleClassName}
+					onClick={() => onSelectAuthType("api_key")}
+					className={authType === "api_key" ? authActiveClassName : authIdleClassName}
 				>
 					API Key
 				</button>
@@ -123,8 +123,8 @@ function ModeToggleBar({
 }
 
 function AuthActionPanel(props: {
-	provider: ProviderKind
-	authKind: "oauth" | "api_key"
+	provider: Provider
+	authType: ProviderAuthType
 	apiKey: string
 	oauthFlow?: OauthStartResult
 	oauthCode: string
@@ -135,7 +135,7 @@ function AuthActionPanel(props: {
 	onStartOauth: () => void
 	onCompleteClaudeCode: () => void
 }) {
-	if (props.authKind === "api_key") {
+	if (props.authType === "api_key") {
 		return (
 			<ApiKeyFields
 				provider={props.provider}
