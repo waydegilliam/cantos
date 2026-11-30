@@ -1,0 +1,89 @@
+import { type AccountSummary, DEFAULT_MODELS } from "@cantos/core"
+
+interface ChatHeaderProps {
+	title: string
+	accounts: readonly AccountSummary[]
+	selectedAccountId?: string
+	selectedModel?: string
+	onChangeAccount: (accountId: string) => void
+	onChangeModel: (model: string) => void
+}
+
+function AccountSelect({
+	accounts,
+	selectedAccountId,
+	onChangeAccount
+}: {
+	accounts: readonly AccountSummary[]
+	selectedAccountId?: string
+	onChangeAccount: (accountId: string) => void
+}) {
+	return (
+		<select
+			aria-label="Account"
+			value={selectedAccountId ?? ""}
+			onChange={(event) => onChangeAccount(event.target.value)}
+			className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200"
+		>
+			{accounts.length === 0 ? (
+				<option value="">No accounts</option>
+			) : (
+				accounts.map((acct) => (
+					<option key={acct.id} value={acct.id}>
+						{acct.provider.toUpperCase()} · {acct.label} ({acct.auth_kind})
+					</option>
+				))
+			)}
+		</select>
+	)
+}
+
+function ModelSelect({
+	models,
+	selectedModel,
+	onChangeModel
+}: {
+	models: readonly string[]
+	selectedModel?: string
+	onChangeModel: (model: string) => void
+}) {
+	if (models.length === 0) {
+		return false
+	}
+	return (
+		<select
+			aria-label="Model"
+			value={selectedModel ?? models[0] ?? ""}
+			onChange={(event) => onChangeModel(event.target.value)}
+			className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200"
+		>
+			{models.map((model) => (
+				<option key={model} value={model}>
+					{model}
+				</option>
+			))}
+		</select>
+	)
+}
+
+function ChatHeader(props: ChatHeaderProps) {
+	const activeAccount = props.accounts.find((acct) => acct.id === props.selectedAccountId)
+	const models = activeAccount === undefined ? [] : DEFAULT_MODELS[activeAccount.provider]
+
+	return (
+		<header className="flex items-center justify-between gap-4 border-b border-zinc-800 px-6 py-3">
+			<h1 className="truncate text-sm font-medium text-zinc-100">{props.title}</h1>
+			<div className="flex items-center gap-2">
+				<AccountSelect
+					accounts={props.accounts}
+					selectedAccountId={props.selectedAccountId}
+					onChangeAccount={props.onChangeAccount}
+				/>
+				<ModelSelect models={models} selectedModel={props.selectedModel} onChangeModel={props.onChangeModel} />
+			</div>
+		</header>
+	)
+}
+
+export { ChatHeader }
+export type { ChatHeaderProps }
