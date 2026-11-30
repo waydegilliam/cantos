@@ -30,7 +30,7 @@ function AccountSelect({
 			) : (
 				accounts.map((acct) => (
 					<option key={acct.id} value={acct.id}>
-						{acct.provider.toUpperCase()} · {acct.label} ({acct.auth_type})
+						{acct.type.toUpperCase()} · {acct.label} ({acct.auth_type})
 					</option>
 				))
 			)}
@@ -68,7 +68,7 @@ function ModelSelect({
 
 function ChatHeader(props: ChatHeaderProps) {
 	const activeAccount = props.accounts.find((acct) => acct.id === props.selectedAccountId)
-	const models = activeAccount === undefined ? [] : DEFAULT_MODELS[activeAccount.provider]
+	const models = activeAccount === undefined ? [] : DEFAULT_MODELS[activeAccount.type]
 
 	return (
 		<header className="flex items-center justify-between gap-4 border-b border-zinc-800 px-6 py-3">
