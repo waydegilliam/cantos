@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { ModelId } from "./provider-model.ts"
 import { Provider } from "./provider.ts"
 
 const MessageContentPart = z.discriminatedUnion("type", [
@@ -8,29 +9,28 @@ const MessageContentPart = z.discriminatedUnion("type", [
 ])
 type MessageContentPart = z.infer<typeof MessageContentPart>
 
-const ModelAttributionFields = {
-	provider: Provider,
-	account_id: z.string(),
-	model: z.string(),
-	created_at: z.number().int()
-}
-
-const ConversationItemBaseFields = {
-	id: z.string(),
-	type: z.literal("message"),
-	content: z.array(MessageContentPart)
-}
+const ConversationItemProvider = z.object({
+	type: Provider,
+	model: ModelId,
+	account_id: z.string()
+})
+type ConversationItemProvider = z.infer<typeof ConversationItemProvider>
 
 const ConversationMessageItem = z.discriminatedUnion("role", [
 	z.object({
-		...ConversationItemBaseFields,
+		id: z.string(),
+		type: z.literal("message"),
 		role: z.enum(["user", "system", "developer"]),
+		content: z.array(MessageContentPart),
 		created_at: z.number().int()
 	}),
 	z.object({
-		...ConversationItemBaseFields,
+		id: z.string(),
+		type: z.literal("message"),
 		role: z.literal("assistant"),
-		...ModelAttributionFields
+		content: z.array(MessageContentPart),
+		provider: ConversationItemProvider,
+		created_at: z.number().int()
 	})
 ])
 type ConversationMessageItem = z.infer<typeof ConversationMessageItem>
@@ -40,7 +40,8 @@ const ConversationReasoningItem = z.object({
 	type: z.literal("reasoning"),
 	summary: z.string(),
 	signature: z.string().optional(),
-	...ModelAttributionFields
+	provider: ConversationItemProvider,
+	created_at: z.number().int()
 })
 type ConversationReasoningItem = z.infer<typeof ConversationReasoningItem>
 
@@ -51,7 +52,8 @@ const ConversationFunctionCallItem = z.object({
 	name: z.string(),
 	arguments: z.string(),
 	is_custom: z.boolean().optional(),
-	...ModelAttributionFields
+	provider: ConversationItemProvider,
+	created_at: z.number().int()
 })
 type ConversationFunctionCallItem = z.infer<typeof ConversationFunctionCallItem>
 
@@ -75,10 +77,11 @@ const ConversationItem = z.discriminatedUnion("type", [
 type ConversationItem = z.infer<typeof ConversationItem>
 
 export {
-	ConversationItem,
 	ConversationFunctionCallItem,
 	ConversationFunctionCallOutputItem,
-	MessageContentPart,
+	ConversationItem,
+	ConversationItemProvider,
 	ConversationMessageItem,
-	ConversationReasoningItem
+	ConversationReasoningItem,
+	MessageContentPart
 }

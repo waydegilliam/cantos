@@ -6,7 +6,6 @@ import { Provider } from "./provider.ts"
 const ResponseTerminalStatus = z.enum(["completed", "cancelled", "failed"])
 type ResponseTerminalStatus = z.infer<typeof ResponseTerminalStatus>
 
-/** Token usage accounting for a single response turn. */
 const ResponseUsage = z.object({
 	input_tokens: z.number().int().nonnegative().optional(),
 	output_tokens: z.number().int().nonnegative().optional(),
