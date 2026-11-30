@@ -2,7 +2,6 @@ import { z } from "zod"
 
 import { ProviderIdSchema } from "./provider.ts"
 
-/** Content part inside a message item (OpenAI Responses API shape). */
 const MessageContentPartSchema = z.discriminatedUnion("type", [
 	z.object({ type: z.literal("input_text"), text: z.string() }),
 	z.object({ type: z.literal("output_text"), text: z.string() })
@@ -56,7 +55,6 @@ const FunctionCallOutputItemSchema = z.object({
 })
 type FunctionCallOutputItem = z.infer<typeof FunctionCallOutputItemSchema>
 
-/** Flat typed item stored in a Conversation (modeled after OpenAI Responses API). */
 const ConversationItemSchema = z.discriminatedUnion("type", [
 	MessageItemSchema,
 	ReasoningItemSchema,
