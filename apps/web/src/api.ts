@@ -1,34 +1,30 @@
 import { z } from "zod"
 
 import {
-	AccountSummarySchema,
-	ConversationDetailSchema,
-	ConversationSchema,
-	type AccountSummary,
-	type Conversation,
-	type ConversationDetail,
+	AccountSummary,
+	Conversation,
+	ConversationDetail,
 	type ProviderKind,
-	ResponseStreamEventSchema,
-	type ResponseStreamEvent
+	ResponseStreamEvent
 } from "@cantos/core"
 
-const OauthStartResultSchema = z.object({
+const OauthStartResult = z.object({
 	flowId: z.string(),
 	provider: z.enum(["claude", "codex"]),
 	mode: z.enum(["manual_code", "loopback"]),
 	authorizeUrl: z.string()
 })
-type OauthStartResult = z.infer<typeof OauthStartResultSchema>
+type OauthStartResult = z.infer<typeof OauthStartResult>
 
-const OauthStatusResultSchema = z.object({
+const OauthStatusResult = z.object({
 	flowId: z.string(),
 	provider: z.enum(["claude", "codex"]),
 	mode: z.enum(["manual_code", "loopback"]),
 	status: z.enum(["pending", "completed", "failed"]),
-	account: AccountSummarySchema.optional(),
+	account: AccountSummary.optional(),
 	error: z.string().optional()
 })
-type OauthStatusResult = z.infer<typeof OauthStatusResultSchema>
+type OauthStatusResult = z.infer<typeof OauthStatusResult>
 
 async function jsonRequest<TValue>(url: string, schema: z.ZodType<TValue>, init?: RequestInit): Promise<TValue> {
 	const headers = new Headers(init?.headers)
@@ -44,7 +40,7 @@ async function jsonRequest<TValue>(url: string, schema: z.ZodType<TValue>, init?
 }
 
 async function listAccounts(): Promise<AccountSummary[]> {
-	const data = await jsonRequest("/api/accounts", z.object({ accounts: z.array(AccountSummarySchema) }))
+	const data = await jsonRequest("/api/accounts", z.object({ accounts: z.array(AccountSummary) }))
 	return data.accounts
 }
 
@@ -53,7 +49,7 @@ async function connectApiKeyAccount(input: {
 	label: string
 	apiKey: string
 }): Promise<AccountSummary> {
-	const data = await jsonRequest("/api/accounts/api-key", z.object({ account: AccountSummarySchema }), {
+	const data = await jsonRequest("/api/accounts/api-key", z.object({ account: AccountSummary }), {
 		method: "POST",
 		body: JSON.stringify(input)
 	})
@@ -61,14 +57,14 @@ async function connectApiKeyAccount(input: {
 }
 
 function startOauthAccount(input: { provider: ProviderKind; label?: string }): Promise<OauthStartResult> {
-	return jsonRequest("/api/accounts/oauth/start", OauthStartResultSchema, {
+	return jsonRequest("/api/accounts/oauth/start", OauthStartResult, {
 		method: "POST",
 		body: JSON.stringify(input)
 	})
 }
 
 async function completeClaudeOauth(input: { flowId: string; code: string; label?: string }): Promise<AccountSummary> {
-	const data = await jsonRequest("/api/accounts/oauth/complete", z.object({ account: AccountSummarySchema }), {
+	const data = await jsonRequest("/api/accounts/oauth/complete", z.object({ account: AccountSummary }), {
 		method: "POST",
 		body: JSON.stringify(input)
 	})
@@ -76,7 +72,7 @@ async function completeClaudeOauth(input: { flowId: string; code: string; label?
 }
 
 function pollOauthStatus(flowId: string): Promise<OauthStatusResult> {
-	return jsonRequest(`/api/accounts/oauth/${encodeURIComponent(flowId)}`, OauthStatusResultSchema)
+	return jsonRequest(`/api/accounts/oauth/${encodeURIComponent(flowId)}`, OauthStatusResult)
 }
 
 async function deleteAccount(id: string): Promise<void> {
@@ -86,7 +82,7 @@ async function deleteAccount(id: string): Promise<void> {
 }
 
 async function listConversations(): Promise<Conversation[]> {
-	const data = await jsonRequest("/v1/conversations", z.object({ data: z.array(ConversationSchema) }))
+	const data = await jsonRequest("/v1/conversations", z.object({ data: z.array(Conversation) }))
 	return data.data
 }
 
@@ -95,14 +91,14 @@ function createConversation(input?: {
 	default_account_id?: string
 	default_model?: string
 }): Promise<Conversation> {
-	return jsonRequest("/v1/conversations", ConversationSchema, {
+	return jsonRequest("/v1/conversations", Conversation, {
 		method: "POST",
 		body: JSON.stringify(input ?? {})
 	})
 }
 
 function getConversation(id: string): Promise<ConversationDetail> {
-	return jsonRequest(`/v1/conversations/${encodeURIComponent(id)}`, ConversationDetailSchema)
+	return jsonRequest(`/v1/conversations/${encodeURIComponent(id)}`, ConversationDetail)
 }
 
 async function deleteConversation(id: string): Promise<void> {
@@ -119,7 +115,7 @@ async function cancelResponse(responseId: string): Promise<void> {
 
 function parseDataLine(dataLine: string): ResponseStreamEvent {
 	const raw: unknown = JSON.parse(dataLine.slice(5).trim())
-	return ResponseStreamEventSchema.parse(raw)
+	return ResponseStreamEvent.parse(raw)
 }
 
 function extractSseFrames(buffer: string): { frames: ResponseStreamEvent[]; remainder: string } {
