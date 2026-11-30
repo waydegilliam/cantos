@@ -11,7 +11,15 @@ describe("applyStreamEvent", () => {
 
 		items = applyStreamEvent(items, {
 			type: "response.output_item.added",
-			item: { id: "item_r1", type: "reasoning", summary: "", provider: "claude", created_at: now }
+			item: {
+				id: "item_r1",
+				type: "reasoning",
+				summary: "",
+				provider: "claude",
+				account_id: "acct_1",
+				model: "claude-opus-5-5",
+				created_at: now
+			}
 		})
 		items = applyStreamEvent(items, {
 			type: "response.reasoning_summary_text.delta",
@@ -26,6 +34,8 @@ describe("applyStreamEvent", () => {
 				role: "assistant",
 				content: [{ type: "output_text", text: "" }],
 				provider: "claude",
+				account_id: "acct_1",
+				model: "claude-opus-5-5",
 				created_at: now
 			}
 		})
