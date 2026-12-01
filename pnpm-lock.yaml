@@ -277,6 +277,51 @@ importers:
         specifier: catalog:dev
         version: 26.6.6
 
+  packages/harness-claude:
+    dependencies:
+      '@cantos/core':
+        specifier: workspace:*
+        version: link:../core
+      '@cantos/harness-runtime':
+        specifier: workspace:*
+        version: link:../harness-runtime
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: catalog:dev
+        version: 26.6.6
+
+  packages/harness-codex:
+    dependencies:
+      '@cantos/core':
+        specifier: workspace:*
+        version: link:../core
+      '@cantos/harness-runtime':
+        specifier: workspace:*
+        version: link:../harness-runtime
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: catalog:dev
+        version: 26.6.6
+
+  packages/harness-runtime:
+    dependencies:
+      '@cantos/core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: catalog:dev
+        version: 26.6.6
+
 packages:
 
   '@dual-bundle/import-meta-resolve@4.2.1':
