@@ -34,22 +34,28 @@ function sha256Hex(input: string): string {
 	return createHash("sha256").update(input, "utf8").digest("hex")
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function extractFirstUserText(messages: readonly ClaudeMessageLike[]): string {
+	const firstUser = messages.find((msg) => msg.role === "user")
+	if (firstUser === undefined) {
+		return ""
+	}
+	if (typeof firstUser.content === "string") {
+		return firstUser.content
+	}
+	const textBlock = firstUser.content.find((block) => block.type === "text" && typeof block.text === "string")
+	return textBlock?.text ?? ""
+}
+
 /** Computes the 3-hex-char fingerprint from UTF-16 code units at indices [4, 7, 20] of the first user text block. */
 function computeFingerprint(messages: readonly ClaudeMessageLike[], version: string): string {
-	const firstUser = messages.find((msg) => msg.role === "user")
-	let text = ""
-	if (firstUser !== undefined) {
-		if (typeof firstUser.content === "string") {
-			text = firstUser.content
-		} else {
-			const textBlock = firstUser.content.find((block) => block.type === "text" && typeof block.text === "string")
-			text = typeof textBlock?.text === "string" ? textBlock.text : ""
-		}
-	}
+	const text = extractFirstUserText(messages)
 	const units = [4, 7, 20].map((idx) => (idx < text.length ? (text.codePointAt(idx) ?? 48) : 48))
 	const selected = String.fromCodePoint(...units)
-	const seed = `59cf53e54c78${selected}${version}`
-	return sha256Hex(seed).slice(0, 3)
+	return sha256Hex(`59cf53e54c78${selected}${version}`).slice(0, 3)
 }
 
 function computeDeviceId(identity: SubscriptionIdentity, sessionId: string): string {
@@ -80,86 +86,104 @@ function canonicalStringify(value: unknown): string {
 	if (Array.isArray(value)) {
 		return `[${value.map((item) => canonicalStringify(item)).join(",")}]`
 	}
-	if (typeof value === "object" && value !== null) {
-		const record = value as Record<string, unknown>
-		const keys = Object.keys(record).filter((key) => record[key] !== undefined)
+	if (isPlainRecord(value)) {
+		const keys = Object.keys(value).filter((key) => value[key] !== undefined)
 		const ordered = [
 			...["type", "text"].filter((priority) => keys.includes(priority)),
 			...keys.filter((key) => key !== "type" && key !== "text")
 		]
-		const entries = ordered.map((key) => `${JSON.stringify(key)}:${canonicalStringify(record[key])}`)
+		const entries = ordered.map((key) => `${JSON.stringify(key)}:${canonicalStringify(value[key])}`)
 		return `{${entries.join(",")}}`
 	}
 	return JSON.stringify(value)
 }
 
-function normalizeSystemBlocks(system: string | readonly SystemBlock[] | undefined): SystemBlock[] {
-	if (system === undefined) {
-		return []
+function parseSystemBlockEntry(entry: unknown): SystemBlock | undefined {
+	if (!isPlainRecord(entry) || entry.type !== "text" || typeof entry.text !== "string") {
+		return undefined
 	}
+	const block: SystemBlock = { type: "text", text: entry.text }
+	if (isPlainRecord(entry.cache_control) && entry.cache_control.type === "ephemeral") {
+		block.cache_control =
+			typeof entry.cache_control.ttl === "string"
+				? { type: "ephemeral", ttl: entry.cache_control.ttl }
+				: { type: "ephemeral" }
+	}
+	return block
+}
+
+function normalizeSystemBlocks(system: unknown): SystemBlock[] {
 	if (typeof system === "string") {
 		return system.length > 0 ? [{ type: "text", text: system }] : []
 	}
-	return system.map((block) => ({ ...block }))
+	if (!Array.isArray(system)) {
+		return []
+	}
+	const out: SystemBlock[] = []
+	for (const entry of system) {
+		const parsed = parseSystemBlockEntry(entry)
+		if (parsed !== undefined) {
+			out.push(parsed)
+		}
+	}
+	return out
+}
+
+function stripExistingHeaderBlocks(blocks: SystemBlock[]): SystemBlock[] {
+	const hasGenerated =
+		blocks[0]?.text.startsWith(BILLING_PREFIX) === true &&
+		(blocks[1]?.text === CLAUDE_IDENTITY || blocks[1]?.text === LEGACY_IDENTITY)
+	if (hasGenerated) {
+		return blocks.slice(2).filter((block) => block.text.length > 0)
+	}
+	if (blocks[0]?.text === CLAUDE_IDENTITY || blocks[0]?.text === LEGACY_IDENTITY) {
+		return blocks.slice(1).filter((block) => block.text.length > 0)
+	}
+	return blocks.filter((block) => block.text.length > 0)
+}
+
+function patchCchChecksum(serialized: string): string {
+	const markerIndex = serialized.indexOf(SYSTEM_MARKER)
+	if (markerIndex === -1) {
+		return serialized
+	}
+	const searchStart = markerIndex + SYSTEM_MARKER.length
+	const placeholderOffset = serialized.slice(searchStart, searchStart + 180).indexOf(CCH_PLACEHOLDER)
+	if (placeholderOffset === -1) {
+		return serialized
+	}
+	const checksum = (xxh64(Buffer.from(serialized, "utf8"), CCH_SEED) & CCH_MASK).toString(16).padStart(5, "0")
+	const patchStart = searchStart + placeholderOffset + 4
+	return `${serialized.slice(0, patchStart)}${checksum}${serialized.slice(patchStart + 5)}`
 }
 
 /** Prepares and encodes a MessagesRequest body for the Claude Code subscription wire with cch checksum. */
 function encodeSubscriptionWireBody(
 	request: Record<string, unknown>,
 	messages: readonly ClaudeMessageLike[],
-	identity: SubscriptionIdentity,
-	sessionId: string
+	opts: { identity: SubscriptionIdentity; sessionId: string }
 ): string {
-	const version = identity.version ?? CLAUDE_CODE_VERSION
-	const existing = normalizeSystemBlocks(request.system as string | readonly SystemBlock[] | undefined)
-
-	const hasGenerated =
-		existing[0]?.text.startsWith(BILLING_PREFIX) === true &&
-		(existing[1]?.text === CLAUDE_IDENTITY || existing[1]?.text === LEGACY_IDENTITY)
-	if (hasGenerated) {
-		existing.splice(0, 2)
-	} else if (existing[0]?.text === CLAUDE_IDENTITY || existing[0]?.text === LEGACY_IDENTITY) {
-		existing.splice(0, 1)
-	}
-	const filtered = existing.filter((block) => block.text.length > 0)
-
+	const version = opts.identity.version ?? CLAUDE_CODE_VERSION
+	const filtered = stripExistingHeaderBlocks(normalizeSystemBlocks(request.system))
 	const billingText = `${BILLING_PREFIX} cc_version=${version}.${computeFingerprint(messages, version)}; cc_entrypoint=cli; ${CCH_PLACEHOLDER};`
 	const hasOneHourTtl = filtered.some((block) => block.cache_control?.ttl === "1h")
 	const identityCacheControl = hasOneHourTtl
 		? { type: "ephemeral" as const, ttl: "1h" }
 		: { type: "ephemeral" as const }
 
-	const systemBlocks: SystemBlock[] = [
-		{ type: "text", text: billingText },
-		{ type: "text", text: CLAUDE_IDENTITY, cache_control: identityCacheControl },
-		...filtered
-	]
-
 	const payload: Record<string, unknown> = {
 		...request,
-		system: systemBlocks,
+		system: [
+			{ type: "text", text: billingText },
+			{ type: "text", text: CLAUDE_IDENTITY, cache_control: identityCacheControl },
+			...filtered
+		],
 		messages,
 		stream: true,
-		metadata: buildSubscriptionMetadata(identity, sessionId),
+		metadata: buildSubscriptionMetadata(opts.identity, opts.sessionId),
 		tools: request.tools ?? []
 	}
-
-	const serialized = canonicalStringify(payload)
-	const markerIndex = serialized.indexOf(SYSTEM_MARKER)
-	if (markerIndex === -1) {
-		return serialized
-	}
-	const searchStart = markerIndex + SYSTEM_MARKER.length
-	const searchWindow = serialized.slice(searchStart, searchStart + 180)
-	const placeholderOffset = searchWindow.indexOf(CCH_PLACEHOLDER)
-	if (placeholderOffset === -1) {
-		return serialized
-	}
-
-	const hash = xxh64(Buffer.from(serialized, "utf8"), CCH_SEED) & CCH_MASK
-	const checksum = hash.toString(16).padStart(5, "0")
-	const patchStart = searchStart + placeholderOffset + 4
-	return `${serialized.slice(0, patchStart)}${checksum}${serialized.slice(patchStart + 5)}`
+	return patchCchChecksum(canonicalStringify(payload))
 }
 
 /** Appends random ASCII whitespace padding before gzipping subscription wire bodies (matching Claude Code). */
