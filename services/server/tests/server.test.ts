@@ -2,8 +2,9 @@ import { createServerApp } from "#/app.ts"
 import { MemoryStore } from "#/database/memory-store.ts"
 import { JustBashVirtualEnvironment } from "#/runtime/virtual-env.ts"
 import { describe, expect, it } from "vitest"
+import { z } from "zod"
 
-import { type ConversationDetail, type HarnessAdapter, ModelId, type ResponseStreamEvent } from "@cantos/core"
+import { ConversationDetail, type HarnessAdapter, ModelId, ResponseStreamEvent } from "@cantos/core"
 
 function createFakeAdapter(id: "claude" | "codex", replyPrefix: string): HarnessAdapter {
 	return {
@@ -60,8 +61,12 @@ function parseSseData(raw: string): ResponseStreamEvent[] {
 		.split("\n\n")
 		.map((block) => block.split("\n").find((line) => line.startsWith("data:")))
 		.filter((line): line is string => line !== undefined)
-		.map((line) => JSON.parse(line.slice(5).trim()) as ResponseStreamEvent)
+		.map((line) => ResponseStreamEvent.parse(JSON.parse(line.slice(5).trim())))
 }
+
+const AccountWrapSchema = z.object({ account: z.object({ id: z.string() }) })
+const AccountListSchema = z.object({ accounts: z.array(z.unknown()) })
+const IdSchema = z.object({ id: z.string() })
 
 describe("Singleplayer @cantos/server routes", () => {
 	it("connects multiple Claude & Codex accounts and switches between them in one conversation", async () => {
@@ -82,7 +87,7 @@ describe("Singleplayer @cantos/server routes", () => {
 			body: JSON.stringify({ provider: "claude", label: "Work Claude", apiKey: "sk-ant-1" })
 		})
 		expect(claudeAcctRes.status).toBe(201)
-		const { account: claudeAccount } = (await claudeAcctRes.json()) as { account: { id: string } }
+		const { account: claudeAccount } = AccountWrapSchema.parse(await claudeAcctRes.json())
 
 		const codexAcctRes = await app.request("/api/accounts/api-key", {
 			method: "POST",
@@ -90,10 +95,10 @@ describe("Singleplayer @cantos/server routes", () => {
 			body: JSON.stringify({ provider: "codex", label: "Personal Codex", apiKey: "sk-openai-1" })
 		})
 		expect(codexAcctRes.status).toBe(201)
-		const { account: codexAccount } = (await codexAcctRes.json()) as { account: { id: string } }
+		const { account: codexAccount } = AccountWrapSchema.parse(await codexAcctRes.json())
 
 		const listRes = await app.request("/api/accounts")
-		const listAccts = (await listRes.json()) as { accounts: unknown[] }
+		const listAccts = AccountListSchema.parse(await listRes.json())
 		expect(listAccts.accounts).toHaveLength(2)
 
 		const convRes = await app.request("/v1/conversations", {
@@ -102,7 +107,7 @@ describe("Singleplayer @cantos/server routes", () => {
 			body: JSON.stringify({})
 		})
 		expect(convRes.status).toBe(201)
-		const conv = (await convRes.json()) as { id: string }
+		const conv = IdSchema.parse(await convRes.json())
 
 		// Turn 1: Claude
 		const turn1 = await app.request("/v1/responses", {
@@ -126,7 +131,7 @@ describe("Singleplayer @cantos/server routes", () => {
 
 		// Verify persisted flat items & auto-title
 		const detailRes = await app.request(`/v1/conversations/${conv.id}`)
-		const detail = (await detailRes.json()) as ConversationDetail
+		const detail = ConversationDetail.parse(await detailRes.json())
 		expect(detail.title).toBe("Hello Claude")
 		expect(detail.items).toHaveLength(4)
 		expect(detail.items[1]).toMatchObject({ type: "message", role: "assistant", provider: { type: "claude" } })

@@ -102,15 +102,9 @@ class MemoryStore implements CantosStore {
 		if (conv === undefined) {
 			return Promise.resolve(undefined)
 		}
-		if (input.title !== undefined) {
-			conv.title = input.title
-		}
-		if (input.defaultAccountId !== undefined) {
-			conv.default_account_id = input.defaultAccountId
-		}
-		if (input.defaultModel !== undefined) {
-			conv.default_model = input.defaultModel
-		}
+		conv.title = input.title ?? conv.title
+		conv.default_account_id = input.defaultAccountId ?? conv.default_account_id
+		conv.default_model = input.defaultModel ?? conv.default_model
 		conv.updated_at = Date.now()
 		return Promise.resolve(structuredClone(conv))
 	}

@@ -12,21 +12,21 @@ import {
 import { asc, desc, eq, sql } from "drizzle-orm"
 import { randomUUID } from "node:crypto"
 
-import type {
-	Conversation,
-	ConversationDetail,
-	ConversationItem,
+import {
+	type Conversation,
+	type ConversationDetail,
+	type ConversationItem,
 	ModelId,
 	Provider,
-	ProviderAccount,
+	type ProviderAccount,
 	ProviderAuthType
 } from "@cantos/core"
 
 function mapAccountRow(row: typeof accountsTable.$inferSelect): AccountRecord {
 	return {
 		id: row.id,
-		provider: row.provider as Provider,
-		authType: row.authType as ProviderAuthType,
+		provider: Provider.parse(row.provider),
+		authType: ProviderAuthType.parse(row.authType),
 		label: row.label,
 		email: row.email ?? undefined,
 		providerAccountId: row.providerAccountId ?? undefined,
@@ -42,7 +42,7 @@ function mapConversationRow(row: typeof conversationsTable.$inferSelect): Conver
 		object: "conversation",
 		title: row.title,
 		default_account_id: row.defaultAccountId ?? undefined,
-		default_model: (row.defaultModel as ModelId | null) ?? undefined,
+		default_model: row.defaultModel === null ? undefined : ModelId.parse(row.defaultModel),
 		metadata: row.metadata,
 		created_at: row.createdAt,
 		updated_at: row.updatedAt
