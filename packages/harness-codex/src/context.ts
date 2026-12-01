@@ -30,7 +30,12 @@ function renderAgentsMd(cwd: string, text: string): string {
 	return `# AGENTS.md instructions for ${cwd}\n\n<INSTRUCTIONS>\n${text}\n</INSTRUCTIONS>`
 }
 
-/** Captures the current environment context snapshot for a turn. */
+/**
+ * Captures the current runtime environment and `AGENTS.md` snapshot for a turn.
+ *
+ * Supplies `cwd`, `shell`, `currentDate`, and `timezone` in the exact shape
+ * Codex CLI injects so diffing across turns can detect environment drift.
+ */
 function captureCodexContext(cwd: string, agentsMd?: string): CodexContextSnapshot {
 	const currentDate = new Date().toISOString().slice(0, 10)
 	const timezone = new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
@@ -70,7 +75,13 @@ function renderInitialContext(current: CodexContextSnapshot): string {
 	return blocks.join("\n\n")
 }
 
-/** Emits a full context message on first turn or a minimal diff message when environment/AGENTS.md changed. */
+/**
+ * Renders an initial context message or a minimal delta when environment changed.
+ *
+ * Emitting only changed `<environment_context>` fields or updated `AGENTS.md`
+ * blocks on follow-up turns avoids mutating the prompt prefix and preserves
+ * OpenAI prompt-cache hits.
+ */
 function computeCodexContextDelta(
 	previous: CodexContextSnapshot | undefined,
 	current: CodexContextSnapshot

@@ -86,7 +86,13 @@ async function exchangeOauthToken(
 	}
 }
 
-/** Starts a ChatGPT / Codex OAuth PKCE loopback login flow (ports 1455/1457). */
+/**
+ * Starts a ChatGPT / Codex OAuth PKCE loopback login flow on ports 1455/1457.
+ *
+ * Binds the local callback server before returning `authorizeUrl` so the
+ * browser redirect cannot race listener startup, and verifies `state` on
+ * callback before exchanging the code for tokens.
+ */
 async function startChatGptLogin(opts: { fetchImpl?: typeof fetch } = {}): Promise<{
 	authorizeUrl: string
 	complete: (timeoutMs?: number) => Promise<CodexOauthTokenResult>
@@ -167,7 +173,13 @@ async function resolveOauthCredential(
 	}
 }
 
-/** Resolves a per-turn ProviderAccountCredential (API key or OAuth with auto-refresh) into Codex wire auth. */
+/**
+ * Resolves a per-turn `ProviderAccountCredential` into Codex wire auth.
+ *
+ * Proactively refreshes expiring ChatGPT OAuth tokens (within 5 minutes of
+ * expiry), persists rotated tokens via `onTokenRefresh`, and extracts
+ * `chatgpt_account_id` from JWT claims when not explicitly stored.
+ */
 function resolveCodexCredential(
 	credential: ProviderAccountCredential,
 	fetchImpl: typeof fetch = fetch
