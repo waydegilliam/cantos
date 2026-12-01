@@ -189,7 +189,13 @@ function diffSingleRound(
 	}
 }
 
-/** Structurally diffs captured upstream golden requests against emulated adapter requests. */
+/**
+ * Structurally diffs captured upstream golden requests against emulated requests.
+ *
+ * Indexes tools by name and deduplicates repeated round-1 diffs across follow-up
+ * rounds so conformance reports pinpoint real protocol drift instead of noisy
+ * array-ordering or multi-round duplicates.
+ */
 function diffCapturedRequests(
 	upstream: readonly CapturedHttpRequest[],
 	emulated: readonly CapturedHttpRequest[],
@@ -237,7 +243,14 @@ function formatMismatchReport(undocumented: readonly ConformanceDiff[], stale: r
 	return lines.join("\n")
 }
 
-/** Enforces a strict bidirectional allowlist: fails on any undocumented diff AND any stale allowlist entry. */
+/**
+ * Enforces a strict bidirectional conformance allowlist against request diffs.
+ *
+ * Fails on undocumented divergences to catch accidental wire-protocol drift, and
+ * fails on stale allowlist entries so resolved gaps are removed immediately.
+ *
+ * @throws {Error} With a formatted report listing undocumented diffs and stale keys.
+ */
 function assertConformance(
 	diffs: ReadonlyMap<string, ConformanceDiff>,
 	allowedDifferences: Readonly<Record<string, string>>

@@ -96,7 +96,13 @@ async function* readSseChunks(
 	}
 }
 
-/** Streams parsed SSE events from a Fetch ReadableStream with optional abort support. */
+/**
+ * Streams parsed Server-Sent Events from a Fetch `ReadableStream`.
+ *
+ * Handles arbitrary TCP chunk splits across multi-byte UTF-8 sequences and CRLF
+ * boundaries, and always cancels/releases the stream reader in `finally` so
+ * aborted turns do not leak open sockets.
+ */
 async function* parseSseStream(body: ReadableStream<Uint8Array>, signal?: AbortSignal): AsyncGenerator<SseEvent> {
 	const reader = body.getReader()
 	const pendingLines: string[] = []
