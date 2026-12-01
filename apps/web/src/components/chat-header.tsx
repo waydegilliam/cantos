@@ -1,4 +1,4 @@
-import { DEFAULT_MODELS, type ModelId, type ProviderAccount } from "@cantos/core"
+import { DEFAULT_MODELS, ModelId, type ProviderAccount } from "@cantos/core"
 
 interface ChatHeaderProps {
 	title: string
@@ -54,7 +54,12 @@ function ModelSelect({
 		<select
 			aria-label="Model"
 			value={selectedModel ?? models[0] ?? ""}
-			onChange={(event) => onChangeModel(event.target.value as ModelId)}
+			onChange={(event) => {
+				const parsed = ModelId.safeParse(event.target.value)
+				if (parsed.success) {
+					onChangeModel(parsed.data)
+				}
+			}}
 			className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200"
 		>
 			{models.map((model) => (
