@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
 
-import { ResponseStreamEvent, type RunResponseContext, type VirtualToolEnvironment } from "@cantos/core"
+import { type HarnessRunContext, type HarnessToolEnvironment, ResponseStreamEvent } from "@cantos/core"
 
 const PKG_ROOT = dirname(import.meta.dirname)
 
@@ -65,7 +65,7 @@ describe("Claude subscription wire & xxh64", () => {
 describe("createClaudeHarnessAdapter", () => {
 	it("runs multi-round native tools over unified Responses-API history (including Codex items)", async () => {
 		const files = new Map<string, string>([["/workspace/hello.txt", "hello world\n"]])
-		const virtualEnv: VirtualToolEnvironment = {
+		const virtualEnv: HarnessToolEnvironment = {
 			rootDir: "/workspace",
 			exec: () => Promise.resolve({ stdout: "", stderr: "", exitCode: 0 }),
 			readFile: (path) => Promise.resolve(files.get(path) ?? ""),
@@ -159,7 +159,7 @@ describe("createClaudeHarnessAdapter", () => {
 
 		const adapter = createClaudeHarnessAdapter({ fetchImpl: mockFetch })
 		const now = Date.now()
-		const ctx: RunResponseContext = {
+		const ctx: HarnessRunContext = {
 			responseId: "resp_1",
 			conversationId: "conv_1",
 			accountId: "acct_claude_1",

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import type { VirtualToolEnvironment } from "@cantos/core"
+import type { HarnessToolEnvironment } from "@cantos/core"
 import type { BackgroundTaskRegistry } from "@cantos/harness-runtime"
 
 const UPSTREAM_TOOLS_PATH = fileURLToPath(new URL("../../tools/upstream.json", import.meta.url))
@@ -48,13 +48,13 @@ function truncateMiddle(text: string, maxChars = MAX_OUTPUT_CHARS): string {
 	return `${text.slice(0, half)}\n... [${omitted} characters truncated] ...\n${text.slice(-half)}`
 }
 
-function resolvePath(env: VirtualToolEnvironment, rawPath: string): string {
+function resolvePath(env: HarnessToolEnvironment, rawPath: string): string {
 	return resolve(env.rootDir, rawPath)
 }
 
 async function runBash(
 	input: Record<string, unknown>,
-	env: VirtualToolEnvironment,
+	env: HarnessToolEnvironment,
 	tasks: BackgroundTaskRegistry
 ): Promise<ClaudeToolExecResult> {
 	const command = typeof input.command === "string" ? input.command : ""
@@ -90,7 +90,7 @@ async function runBash(
 	}
 }
 
-async function runRead(input: Record<string, unknown>, env: VirtualToolEnvironment): Promise<ClaudeToolExecResult> {
+async function runRead(input: Record<string, unknown>, env: HarnessToolEnvironment): Promise<ClaudeToolExecResult> {
 	const filePath = typeof input.file_path === "string" ? input.file_path : ""
 	if (filePath.length === 0) {
 		return { output: "Error: Read requires file_path", isError: true }
@@ -104,7 +104,7 @@ async function runRead(input: Record<string, unknown>, env: VirtualToolEnvironme
 	return { output: truncateMiddle(numbered), isError: false }
 }
 
-async function runWrite(input: Record<string, unknown>, env: VirtualToolEnvironment): Promise<ClaudeToolExecResult> {
+async function runWrite(input: Record<string, unknown>, env: HarnessToolEnvironment): Promise<ClaudeToolExecResult> {
 	const filePath = typeof input.file_path === "string" ? input.file_path : ""
 	const content = typeof input.content === "string" ? input.content : undefined
 	if (filePath.length === 0 || content === undefined) {
@@ -115,7 +115,7 @@ async function runWrite(input: Record<string, unknown>, env: VirtualToolEnvironm
 	return { output: `File created successfully at: ${resolved}`, isError: false }
 }
 
-async function runEdit(input: Record<string, unknown>, env: VirtualToolEnvironment): Promise<ClaudeToolExecResult> {
+async function runEdit(input: Record<string, unknown>, env: HarnessToolEnvironment): Promise<ClaudeToolExecResult> {
 	const filePath = typeof input.file_path === "string" ? input.file_path : ""
 	const oldString = typeof input.old_string === "string" ? input.old_string : undefined
 	const newString = typeof input.new_string === "string" ? input.new_string : undefined
@@ -143,11 +143,11 @@ async function runEdit(input: Record<string, unknown>, env: VirtualToolEnvironme
 	return { output: `The file ${resolved} has been updated successfully.`, isError: false }
 }
 
-/** Executes a native Claude Code tool call against VirtualToolEnvironment. */
+/** Executes a native Claude Code tool call against HarnessToolEnvironment. */
 async function executeClaudeTool(
 	name: string,
 	input: Record<string, unknown>,
-	env: VirtualToolEnvironment,
+	env: HarnessToolEnvironment,
 	tasks: BackgroundTaskRegistry
 ): Promise<ClaudeToolExecResult> {
 	try {

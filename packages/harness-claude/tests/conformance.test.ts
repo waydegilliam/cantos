@@ -4,7 +4,7 @@ import { dirname, join } from "node:path"
 import { gunzipSync } from "node:zlib"
 import { describe, expect, it } from "vitest"
 
-import type { RunResponseContext, VirtualToolEnvironment } from "@cantos/core"
+import type { HarnessRunContext, HarnessToolEnvironment } from "@cantos/core"
 import {
 	assertConformance,
 	type CapturedHttpRequest,
@@ -71,14 +71,14 @@ function resolveFetchUrl(input: Parameters<typeof fetch>[0]): URL {
 	return new URL(input.url)
 }
 
-async function runScriptedClaudeTurn(opts: { credential: RunResponseContext["credential"]; cwd?: string }): Promise<{
+async function runScriptedClaudeTurn(opts: { credential: HarnessRunContext["credential"]; cwd?: string }): Promise<{
 	captured: CapturedHttpRequest[]
 	rawBodies: (string | Uint8Array | null | undefined)[]
 	rawHeaders: Record<string, string>[]
 }> {
 	const cwd = opts.cwd ?? "/workspace"
 	const files = new Map<string, string>([[`${cwd}/hello.txt`, "hello world\n"]])
-	const virtualEnv: VirtualToolEnvironment = {
+	const virtualEnv: HarnessToolEnvironment = {
 		rootDir: cwd,
 		exec: () => Promise.resolve({ stdout: "", stderr: "", exitCode: 0 }),
 		readFile: (path) => Promise.resolve(files.get(path) ?? ""),
@@ -185,7 +185,7 @@ async function runScriptedClaudeTurn(opts: { credential: RunResponseContext["cre
 	}
 
 	const adapter = createClaudeHarnessAdapter({ fetchImpl: mockFetch })
-	const ctx: RunResponseContext = {
+	const ctx: HarnessRunContext = {
 		responseId: "resp_conformance",
 		conversationId: "550e8400-e29b-41d4-a716-446655440000",
 		accountId: "acct_claude_1",

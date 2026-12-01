@@ -1,6 +1,6 @@
 import { CLAUDE_CODE_VERSION, type SubscriptionIdentity } from "#/client/subscription-wire.ts"
 
-import type { AccountCredential } from "@cantos/core"
+import type { ProviderAccountCredential } from "@cantos/core"
 import { generatePkce } from "@cantos/harness-runtime"
 
 const CLAUDE_BETA_FEATURES = [
@@ -121,9 +121,9 @@ async function refreshClaudeOauthToken(refreshToken: string, doFetch: typeof fet
 	}
 }
 
-/** Resolves a per-turn AccountCredential (API key or OAuth with auto-refresh) into Claude wire auth. */
+/** Resolves a per-turn ProviderAccountCredential (API key or OAuth with auto-refresh) into Claude wire auth. */
 async function resolveClaudeCredential(
-	credential: AccountCredential,
+	credential: ProviderAccountCredential,
 	fetchImpl: typeof fetch = fetch
 ): Promise<ResolvedClaudeAuth> {
 	if (credential.type === "api_key") {
