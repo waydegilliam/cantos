@@ -4,12 +4,12 @@ import { createConversationsRoutes } from "#/routes/conversations.ts"
 import { createResponsesRoutes } from "#/routes/responses.ts"
 import { Hono } from "hono"
 
-import type { HarnessAdapter, Provider, VirtualToolEnvironment } from "@cantos/core"
+import type { HarnessAdapter, HarnessToolEnvironment, Provider } from "@cantos/core"
 
 interface ServerAppDeps {
 	store: CantosStore
 	adapters: Readonly<Record<Provider, HarnessAdapter>>
-	getVirtualEnv: (conversationId: string) => VirtualToolEnvironment
+	getVirtualEnv: (conversationId: string) => HarnessToolEnvironment
 	fetchImpl?: typeof fetch
 }
 

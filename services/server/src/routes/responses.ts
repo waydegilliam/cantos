@@ -4,21 +4,21 @@ import { streamSSE } from "hono/streaming"
 import { randomUUID } from "node:crypto"
 
 import {
-	type AccountCredential,
 	type ConversationItem,
-	CreateResponseRequest,
 	type HarnessAdapter,
+	type HarnessToolEnvironment,
 	type Provider,
-	type VirtualToolEnvironment
+	type ProviderAccountCredential,
+	ResponseCreateRequest
 } from "@cantos/core"
 
 interface ResponsesRouteDeps {
 	store: CantosStore
 	adapters: Readonly<Record<Provider, HarnessAdapter>>
-	getVirtualEnv: (conversationId: string) => VirtualToolEnvironment
+	getVirtualEnv: (conversationId: string) => HarnessToolEnvironment
 }
 
-function buildAccountCredential(account: AccountRecord, store: CantosStore): AccountCredential {
+function buildAccountCredential(account: AccountRecord, store: CantosStore): ProviderAccountCredential {
 	if (account.credentials.type === "api_key") {
 		return {
 			type: "api_key",
@@ -59,7 +59,7 @@ function createResponsesRoutes(deps: ResponsesRouteDeps): Hono {
 	const activeRuns = new Map<string, AbortController>()
 
 	router.post("/", async (ctx) => {
-		const parsed = CreateResponseRequest.safeParse(await ctx.req.json().catch(() => undefined))
+		const parsed = ResponseCreateRequest.safeParse(await ctx.req.json().catch(() => undefined))
 		if (!parsed.success) {
 			return ctx.json({ error: parsed.error.message }, 400)
 		}

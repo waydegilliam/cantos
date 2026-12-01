@@ -1,7 +1,7 @@
 import { Bash, InMemoryFs } from "just-bash"
 import path from "node:path"
 
-import type { VirtualExecResult, VirtualToolEnvironment } from "@cantos/core"
+import type { HarnessToolEnvironment, HarnessToolExecResult } from "@cantos/core"
 
 const DEFAULT_ROOT = "/vault"
 const MAX_OUTPUT_BYTES = 64 * 1024
@@ -18,7 +18,7 @@ function normalizeVirtualPath(rootDir: string, target: string): string {
 }
 
 /** Tier 1 isolated virtual filesystem and shell backed by just-bash with zero host access. */
-class JustBashVirtualEnvironment implements VirtualToolEnvironment {
+class JustBashVirtualEnvironment implements HarnessToolEnvironment {
 	readonly rootDir: string
 	private readonly fs: InMemoryFs
 	private readonly bash: Bash
@@ -42,7 +42,7 @@ class JustBashVirtualEnvironment implements VirtualToolEnvironment {
 		})
 	}
 
-	async exec(command: string, opts?: { cwd?: string; timeoutMs?: number }): Promise<VirtualExecResult> {
+	async exec(command: string, opts?: { cwd?: string; timeoutMs?: number }): Promise<HarnessToolExecResult> {
 		const execCwd = opts?.cwd === undefined ? this.rootDir : normalizeVirtualPath(this.rootDir, opts.cwd)
 		const result = await this.bash.exec(command, { cwd: execCwd })
 		return {
