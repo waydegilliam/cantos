@@ -1,7 +1,17 @@
 import { z } from "zod"
 
 import { ConversationItem } from "./conversation-item.ts"
+import { ModelId, ModelThinkingLevel } from "./model.ts"
 import { Provider } from "./provider.ts"
+
+const ResponseCreateRequest = z.object({
+	conversation: z.string().min(1),
+	input: z.union([z.string().min(1), z.array(ConversationItem).min(1)]),
+	account_id: z.string().min(1),
+	model: ModelId.optional(),
+	thinking: ModelThinkingLevel.optional()
+})
+type ResponseCreateRequest = z.infer<typeof ResponseCreateRequest>
 
 const ResponseTerminalStatus = z.enum(["completed", "cancelled", "failed"])
 type ResponseTerminalStatus = z.infer<typeof ResponseTerminalStatus>
@@ -51,4 +61,4 @@ const ResponseStreamEvent = z.discriminatedUnion("type", [
 ])
 type ResponseStreamEvent = z.infer<typeof ResponseStreamEvent>
 
-export { ResponseStreamEvent, ResponseTerminalStatus, ResponseUsage }
+export { ResponseCreateRequest, ResponseStreamEvent, ResponseTerminalStatus, ResponseUsage }

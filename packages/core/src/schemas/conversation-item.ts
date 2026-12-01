@@ -1,13 +1,13 @@
 import { z } from "zod"
 
-import { ModelId } from "./provider-model.ts"
+import { ModelId } from "./model.ts"
 import { Provider } from "./provider.ts"
 
-const MessageContentPart = z.discriminatedUnion("type", [
+const ConversationItemMessageContentPart = z.discriminatedUnion("type", [
 	z.object({ type: z.literal("input_text"), text: z.string() }),
 	z.object({ type: z.literal("output_text"), text: z.string() })
 ])
-type MessageContentPart = z.infer<typeof MessageContentPart>
+type ConversationItemMessageContentPart = z.infer<typeof ConversationItemMessageContentPart>
 
 const ConversationItemProvider = z.object({
 	type: Provider,
@@ -16,26 +16,26 @@ const ConversationItemProvider = z.object({
 })
 type ConversationItemProvider = z.infer<typeof ConversationItemProvider>
 
-const ConversationMessageItem = z.discriminatedUnion("role", [
+const ConversationItemMessage = z.discriminatedUnion("role", [
 	z.object({
 		id: z.string(),
 		type: z.literal("message"),
 		role: z.enum(["user", "system", "developer"]),
-		content: z.array(MessageContentPart),
+		content: z.array(ConversationItemMessageContentPart),
 		created_at: z.number().int()
 	}),
 	z.object({
 		id: z.string(),
 		type: z.literal("message"),
 		role: z.literal("assistant"),
-		content: z.array(MessageContentPart),
+		content: z.array(ConversationItemMessageContentPart),
 		provider: ConversationItemProvider,
 		created_at: z.number().int()
 	})
 ])
-type ConversationMessageItem = z.infer<typeof ConversationMessageItem>
+type ConversationItemMessage = z.infer<typeof ConversationItemMessage>
 
-const ConversationReasoningItem = z.object({
+const ConversationItemReasoning = z.object({
 	id: z.string(),
 	type: z.literal("reasoning"),
 	summary: z.string(),
@@ -43,9 +43,9 @@ const ConversationReasoningItem = z.object({
 	provider: ConversationItemProvider,
 	created_at: z.number().int()
 })
-type ConversationReasoningItem = z.infer<typeof ConversationReasoningItem>
+type ConversationItemReasoning = z.infer<typeof ConversationItemReasoning>
 
-const ConversationFunctionCallItem = z.object({
+const ConversationItemFunctionCall = z.object({
 	id: z.string(),
 	type: z.literal("function_call"),
 	call_id: z.string(),
@@ -55,9 +55,9 @@ const ConversationFunctionCallItem = z.object({
 	provider: ConversationItemProvider,
 	created_at: z.number().int()
 })
-type ConversationFunctionCallItem = z.infer<typeof ConversationFunctionCallItem>
+type ConversationItemFunctionCall = z.infer<typeof ConversationItemFunctionCall>
 
-const ConversationFunctionCallOutputItem = z.object({
+const ConversationItemFunctionCallOutput = z.object({
 	id: z.string(),
 	type: z.literal("function_call_output"),
 	call_id: z.string(),
@@ -66,22 +66,22 @@ const ConversationFunctionCallOutputItem = z.object({
 	duration_ms: z.number().int().nonnegative().optional(),
 	created_at: z.number().int()
 })
-type ConversationFunctionCallOutputItem = z.infer<typeof ConversationFunctionCallOutputItem>
+type ConversationItemFunctionCallOutput = z.infer<typeof ConversationItemFunctionCallOutput>
 
 const ConversationItem = z.discriminatedUnion("type", [
-	ConversationMessageItem,
-	ConversationReasoningItem,
-	ConversationFunctionCallItem,
-	ConversationFunctionCallOutputItem
+	ConversationItemMessage,
+	ConversationItemReasoning,
+	ConversationItemFunctionCall,
+	ConversationItemFunctionCallOutput
 ])
 type ConversationItem = z.infer<typeof ConversationItem>
 
 export {
-	ConversationFunctionCallItem,
-	ConversationFunctionCallOutputItem,
 	ConversationItem,
+	ConversationItemFunctionCall,
+	ConversationItemFunctionCallOutput,
+	ConversationItemMessage,
+	ConversationItemMessageContentPart,
 	ConversationItemProvider,
-	ConversationMessageItem,
-	ConversationReasoningItem,
-	MessageContentPart
+	ConversationItemReasoning
 }

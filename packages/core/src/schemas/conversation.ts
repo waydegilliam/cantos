@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import { ConversationItem } from "./conversation-item.ts"
-import { ModelId, ModelThinkingLevel } from "./provider-model.ts"
+import { ModelId } from "./model.ts"
 
 const Conversation = z.object({
 	id: z.string(),
@@ -20,22 +20,13 @@ const ConversationDetail = Conversation.extend({
 })
 type ConversationDetail = z.infer<typeof ConversationDetail>
 
-const CreateConversationRequest = Conversation.pick({
+const ConversationCreateRequest = Conversation.pick({
 	default_account_id: true,
 	default_model: true,
 	metadata: true
 })
 	.partial()
 	.extend({ title: z.string().max(200).optional() })
-type CreateConversationRequest = z.infer<typeof CreateConversationRequest>
+type ConversationCreateRequest = z.infer<typeof ConversationCreateRequest>
 
-const CreateResponseRequest = z.object({
-	conversation: z.string().min(1),
-	input: z.union([z.string().min(1), z.array(ConversationItem).min(1)]),
-	account_id: z.string().min(1),
-	model: ModelId.optional(),
-	thinking: ModelThinkingLevel.optional()
-})
-type CreateResponseRequest = z.infer<typeof CreateResponseRequest>
-
-export { Conversation, ConversationDetail, CreateConversationRequest, CreateResponseRequest }
+export { Conversation, ConversationCreateRequest, ConversationDetail }

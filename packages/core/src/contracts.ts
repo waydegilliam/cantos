@@ -1,10 +1,10 @@
 import type { ConversationItem } from "./schemas/conversation-item.ts"
-import type { ModelThinkingLevel } from "./schemas/provider-model.ts"
+import type { ModelThinkingLevel } from "./schemas/model.ts"
 import type { Provider } from "./schemas/provider.ts"
 import type { ResponseStreamEvent } from "./schemas/response.ts"
 
 /** Rotated OAuth tokens reported back to the account store after a refresh. */
-interface RefreshedOauthTokens {
+interface ProviderAccountOauthTokens {
 	accessToken: string
 	refreshToken?: string
 	expiresAt?: number
@@ -12,7 +12,7 @@ interface RefreshedOauthTokens {
 }
 
 /** Resolved per-turn provider credential supplied by the server's account store. */
-type AccountCredential =
+type ProviderAccountCredential =
 	| {
 			type: "api_key"
 			apiKey: string
@@ -24,49 +24,49 @@ type AccountCredential =
 			refreshToken?: string
 			expiresAt?: number
 			providerAccountId?: string
-			onTokenRefresh?: (updated: RefreshedOauthTokens) => Promise<void>
+			onTokenRefresh?: (updated: ProviderAccountOauthTokens) => Promise<void>
 	  }
 
 /** Exit status and captured output from a virtual shell command. */
-interface VirtualExecResult {
+interface HarnessToolExecResult {
 	stdout: string
 	stderr: string
 	exitCode: number
 }
 
 /** Isolated virtual filesystem and shell surface exposed to harnesses. */
-interface VirtualToolEnvironment {
+interface HarnessToolEnvironment {
 	readonly rootDir: string
-	exec: (command: string, opts?: { cwd?: string; timeoutMs?: number }) => Promise<VirtualExecResult>
+	exec: (command: string, opts?: { cwd?: string; timeoutMs?: number }) => Promise<HarnessToolExecResult>
 	readFile: (path: string) => Promise<string>
 	writeFile: (path: string, content: string) => Promise<void>
 	listFiles: (dir?: string) => Promise<string[]>
 }
 
 /** Inputs passed to an emulated harness adapter for a single response run. */
-interface RunResponseContext {
+interface HarnessRunContext {
 	readonly responseId: string
 	readonly conversationId: string
 	readonly accountId: string
-	readonly credential: AccountCredential
+	readonly credential: ProviderAccountCredential
 	readonly history: readonly ConversationItem[]
 	readonly model?: string
 	readonly thinking?: ModelThinkingLevel
-	readonly virtualEnv: VirtualToolEnvironment
+	readonly virtualEnv: HarnessToolEnvironment
 	readonly abortSignal: AbortSignal
 }
 
 /** Emulated native harness contract streaming OpenAI Responses-API-style events. */
 interface HarnessAdapter {
 	readonly id: Provider
-	streamResponse: (ctx: RunResponseContext) => AsyncIterable<ResponseStreamEvent>
+	streamResponse: (ctx: HarnessRunContext) => AsyncIterable<ResponseStreamEvent>
 }
 
 export type {
-	AccountCredential,
 	HarnessAdapter,
-	RefreshedOauthTokens,
-	RunResponseContext,
-	VirtualExecResult,
-	VirtualToolEnvironment
+	HarnessRunContext,
+	HarnessToolEnvironment,
+	HarnessToolExecResult,
+	ProviderAccountCredential,
+	ProviderAccountOauthTokens
 }
