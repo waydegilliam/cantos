@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto"
 import { chmod, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises"
-import { createServer, type Server } from "node:http"
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { dirname, join } from "node:path"
 
 /** PKCE S256 verifier, challenge, and state tuple for OAuth 2.0 login flows. */
@@ -52,10 +52,11 @@ async function writePrivateJsonFile(filePath: string, value: unknown): Promise<v
 }
 
 /** Reads and parses a JSON file, returning undefined if the file does not exist. */
-async function readJsonFile<TValue>(filePath: string): Promise<TValue | undefined> {
+async function readJsonFile(filePath: string): Promise<unknown> {
 	try {
 		const raw = await readFile(filePath, "utf8")
-		return JSON.parse(raw) as TValue
+		const parsed: unknown = JSON.parse(raw)
+		return parsed
 	} catch (error) {
 		if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
 			return undefined
@@ -98,56 +99,122 @@ function tryListen(server: Server, port: number): Promise<number> {
 	})
 }
 
+async function bindFirstAvailablePort(server: Server, preferredPorts: readonly number[]): Promise<number> {
+	for (const candidate of preferredPorts) {
+		try {
+			return await tryListen(server, candidate)
+		} catch {
+			// Try next preferred port.
+		}
+	}
+	return tryListen(server, 0)
+}
+
+function sendHtml(res: ServerResponse, status: number, html: string): void {
+	res.writeHead(status, { "content-type": "text/html; charset=utf-8" })
+	res.end(html)
+}
+
+function rejectCallbackError(res: ServerResponse, url: URL, reject: (error: Error) => void): boolean {
+	const errorParam = url.searchParams.get("error")
+	if (errorParam === null) {
+		return false
+	}
+	const detail = url.searchParams.get("error_description") ?? errorParam
+	sendHtml(res, 400, `<html><body><h1>Login failed</h1><p>${detail}</p></body></html>`)
+	reject(new Error(`OAuth login rejected: ${detail}`))
+	return true
+}
+
+function resolveCallbackCode(res: ServerResponse, url: URL, resolve: (result: LoopbackCallbackResult) => void): void {
+	const code = url.searchParams.get("code")
+	if (code === null || code.length === 0) {
+		res.writeHead(400, { "content-type": "text/plain" }).end("Missing authorization code")
+		return
+	}
+	sendHtml(
+		res,
+		200,
+		"<html><body><h1>Login complete</h1><p>You can close this tab and return to Cantos.</p></body></html>"
+	)
+	resolve({ code, state: url.searchParams.get("state"), url })
+}
+
+function handleOauthCallbackRequest(
+	req: IncomingMessage,
+	res: ServerResponse,
+	ctx: {
+		callbackPath: string
+		resolve: (result: LoopbackCallbackResult) => void
+		reject: (error: Error) => void
+	}
+): void {
+	const url = new URL(req.url ?? "/", "http://127.0.0.1")
+	if (url.pathname !== ctx.callbackPath) {
+		res.writeHead(404).end("Not Found")
+		return
+	}
+	if (!rejectCallbackError(res, url, ctx.reject)) {
+		resolveCallbackCode(res, url, ctx.resolve)
+	}
+}
+
+async function raceCallbackWithTimeout(
+	callbackPromise: Promise<LoopbackCallbackResult>,
+	timeoutMs: number,
+	close: () => Promise<void>
+): Promise<LoopbackCallbackResult> {
+	const holder: { timer?: ReturnType<typeof setTimeout> } = {}
+	try {
+		return await Promise.race([
+			callbackPromise,
+			new Promise<never>((_resolve, reject) => {
+				holder.timer = setTimeout(() => reject(new Error("Timed out waiting for OAuth callback")), timeoutMs)
+			})
+		])
+	} finally {
+		if (holder.timer !== undefined) {
+			clearTimeout(holder.timer)
+		}
+		await close()
+	}
+}
+
+function createCallbackDeferred(): {
+	promise: Promise<LoopbackCallbackResult>
+	resolve: (result: LoopbackCallbackResult) => void
+	reject: (error: Error) => void
+} {
+	const holder: {
+		resolve?: (result: LoopbackCallbackResult) => void
+		reject?: (error: Error) => void
+	} = {}
+	const promise = new Promise<LoopbackCallbackResult>((resolve, reject) => {
+		holder.resolve = resolve
+		holder.reject = reject
+	})
+	return {
+		promise,
+		resolve: (result) => holder.resolve?.(result),
+		reject: (error) => holder.reject?.(error)
+	}
+}
+
 /** Starts a localhost OAuth callback listener trying preferred ports before falling back to an ephemeral port. */
 async function startLoopbackCallbackServer(
 	callbackPath: string,
 	preferredPorts: readonly number[] = [0]
 ): Promise<LoopbackServerHandle> {
-	let resolveCallback: ((result: LoopbackCallbackResult) => void) | undefined
-	let rejectCallback: ((error: Error) => void) | undefined
-
-	const callbackPromise = new Promise<LoopbackCallbackResult>((resolve, reject) => {
-		resolveCallback = resolve
-		rejectCallback = reject
-	})
-
+	const deferred = createCallbackDeferred()
 	const server = createServer((req, res) => {
-		const url = new URL(req.url ?? "/", "http://127.0.0.1")
-		if (url.pathname !== callbackPath) {
-			res.writeHead(404)
-			res.end("Not Found")
-			return
-		}
-		const errorParam = url.searchParams.get("error")
-		if (errorParam !== null) {
-			const detail = url.searchParams.get("error_description") ?? errorParam
-			res.writeHead(400, { "content-type": "text/html; charset=utf-8" })
-			res.end(`<html><body><h1>Login failed</h1><p>${detail}</p></body></html>`)
-			rejectCallback?.(new Error(`OAuth login rejected: ${detail}`))
-			return
-		}
-		const code = url.searchParams.get("code")
-		if (code === null || code.length === 0) {
-			res.writeHead(400, { "content-type": "text/plain" })
-			res.end("Missing authorization code")
-			return
-		}
-		res.writeHead(200, { "content-type": "text/html; charset=utf-8" })
-		res.end("<html><body><h1>Login complete</h1><p>You can close this tab and return to Cantos.</p></body></html>")
-		resolveCallback?.({ code, state: url.searchParams.get("state"), url })
+		handleOauthCallbackRequest(req, res, {
+			callbackPath,
+			resolve: deferred.resolve,
+			reject: deferred.reject
+		})
 	})
 
-	let boundPort: number | undefined
-	for (const candidate of preferredPorts) {
-		try {
-			boundPort = await tryListen(server, candidate)
-			break
-		} catch {
-			// Try next preferred port.
-		}
-	}
-	boundPort ??= await tryListen(server, 0)
-
+	const boundPort = await bindFirstAvailablePort(server, preferredPorts)
 	const close = () =>
 		new Promise<void>((resolve) => {
 			server.close(() => resolve())
@@ -156,22 +223,7 @@ async function startLoopbackCallbackServer(
 	return {
 		port: boundPort,
 		redirectUri: `http://127.0.0.1:${boundPort}${callbackPath}`,
-		async waitForCallback(timeoutMs = 300_000) {
-			let timer: ReturnType<typeof setTimeout> | undefined
-			try {
-				return await Promise.race([
-					callbackPromise,
-					new Promise<never>((_resolve, reject) => {
-						timer = setTimeout(() => reject(new Error("Timed out waiting for OAuth callback")), timeoutMs)
-					})
-				])
-			} finally {
-				if (timer !== undefined) {
-					clearTimeout(timer)
-				}
-				await close()
-			}
-		},
+		waitForCallback: (timeoutMs = 300_000) => raceCallbackWithTimeout(deferred.promise, timeoutMs, close),
 		close
 	}
 }
