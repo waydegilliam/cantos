@@ -45,6 +45,7 @@
 		"sort-keys": "off",
 		"func-style": "off",
 		"no-magic-numbers": "off",
+		"no-redeclare": "off",
 		"no-ternary": "off",
 		"import/prefer-default-export": "off",
 		"import/no-named-export": "off",
