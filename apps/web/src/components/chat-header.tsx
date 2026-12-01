@@ -1,4 +1,4 @@
-import { DEFAULT_MODELS, ModelId, type ProviderAccount } from "@cantos/core"
+import { MODEL_DEFAULTS, ModelId, type ProviderAccount } from "@cantos/core"
 
 interface ChatHeaderProps {
 	title: string
@@ -73,7 +73,7 @@ function ModelSelect({
 
 function ChatHeader(props: ChatHeaderProps) {
 	const activeAccount = props.accounts.find((acct) => acct.id === props.selectedAccountId)
-	const models = activeAccount === undefined ? [] : DEFAULT_MODELS[activeAccount.type]
+	const models = activeAccount === undefined ? [] : MODEL_DEFAULTS[activeAccount.type]
 
 	return (
 		<header className="flex items-center justify-between gap-4 border-b border-zinc-800 px-6 py-3">
