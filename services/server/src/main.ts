@@ -5,7 +5,7 @@ import { JustBashVirtualEnvironment } from "#/runtime/virtual-env.ts"
 import { loadSettings } from "#/settings.ts"
 import { serve } from "@hono/node-server"
 
-import type { VirtualToolEnvironment } from "@cantos/core"
+import type { HarnessToolEnvironment } from "@cantos/core"
 import { createClaudeHarnessAdapter } from "@cantos/harness-claude"
 import { createCodexHarnessAdapter } from "@cantos/harness-codex"
 
@@ -14,9 +14,9 @@ const engine = createDatabaseEngine(settings.databaseUrl)
 await ensureDatabaseSchema(engine.db)
 
 const store = new PostgresStore(engine.db)
-const virtualEnvs = new Map<string, VirtualToolEnvironment>()
+const virtualEnvs = new Map<string, HarnessToolEnvironment>()
 
-function getVirtualEnv(conversationId: string): VirtualToolEnvironment {
+function getVirtualEnv(conversationId: string): HarnessToolEnvironment {
 	let env = virtualEnvs.get(conversationId)
 	if (env === undefined) {
 		env = new JustBashVirtualEnvironment()
