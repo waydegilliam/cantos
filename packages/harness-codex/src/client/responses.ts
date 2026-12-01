@@ -1,4 +1,5 @@
 import type { ResolvedCodexAuth } from "#/client/auth.ts"
+import { createEventAccumulator, TURN_STATE_HEADER } from "#/client/responses-stream.ts"
 
 import type { ResponseUsage } from "@cantos/core"
 import { compressZstd, fetchWithRetry, parseSseStream, type RetryPolicy } from "@cantos/harness-runtime"
@@ -6,7 +7,6 @@ import { compressZstd, fetchWithRetry, parseSseStream, type RetryPolicy } from "
 const CODEX_CLI_VERSION = "0.169.0"
 const CODEX_ORIGINATOR = "codex_exec"
 const CODEX_USER_AGENT = `${CODEX_ORIGINATOR}/${CODEX_CLI_VERSION} (${process.platform}; ${process.arch}) cantos`
-const TURN_STATE_HEADER = "x-codex-turn-state"
 const EXCLUDE_HEADER = "x-codex-exclude"
 const EXCLUDED_FIELDS = "tools,usage.attribution"
 const EXCLUDE_STREAM_FIELDS_HEADER = "x-codex-exclude-stream-fields"
@@ -106,7 +106,7 @@ function buildCodexHeaders(options: SendCodexResponseOptions): Record<string, st
 }
 
 function buildResponsesPayload(options: SendCodexResponseOptions): Record<string, unknown> {
-	const payload: Record<string, unknown> = {
+	return {
 		model: options.model,
 		instructions: options.instructions,
 		input: options.input,
@@ -122,122 +122,57 @@ function buildResponsesPayload(options: SendCodexResponseOptions): Record<string
 		store: false,
 		stream: true
 	}
-	return payload
 }
 
-function createEventAccumulator(callbacks?: CodexStreamCallbacks) {
-	let responseId: string | undefined
-	let turnState: string | undefined
-	let outputText = ""
-	let reasoningText = ""
-	const toolCalls: CodexToolCall[] = []
-	const usage: ResponseUsage = {}
-
-	function handleEvent(event: Record<string, unknown>): boolean {
-		const type = typeof event.type === "string" ? event.type : ""
-
-		if (type === "response.metadata") {
-			const headers = event.headers as Record<string, string> | undefined
-			if (headers !== undefined) {
-				for (const [key, value] of Object.entries(headers)) {
-					if (key.toLowerCase() === TURN_STATE_HEADER) {
-						turnState = value
-					}
-				}
-			}
-			return false
-		}
-
-		if (type === "response.created") {
-			const resp = event.response as { id?: string } | undefined
-			if (resp?.id !== undefined) {
-				responseId = resp.id
-			}
-			return false
-		}
-
-		if (type === "response.output_text.delta" && typeof event.delta === "string") {
-			outputText += event.delta
-			callbacks?.onTextDelta?.(event.delta)
-			return false
-		}
-
-		if (type === "response.reasoning_summary_text.delta" && typeof event.delta === "string") {
-			reasoningText += event.delta
-			callbacks?.onReasoningDelta?.(event.delta)
-			return false
-		}
-
-		if (type === "response.output_item.done") {
-			const item = event.item as Record<string, unknown> | undefined
-			let callId = ""
-			if (typeof item?.call_id === "string") {
-				callId = item.call_id
-			} else if (typeof item?.id === "string") {
-				callId = item.id
-			}
-			const name = typeof item?.name === "string" ? item.name : ""
-			if (item?.type === "function_call") {
-				toolCalls.push({
-					kind: "function",
-					callId,
-					name,
-					rawInput: typeof item.arguments === "string" ? item.arguments : "{}"
-				})
-			} else if (item?.type === "custom_tool_call") {
-				toolCalls.push({
-					kind: "custom",
-					callId,
-					name,
-					rawInput: typeof item.input === "string" ? item.input : ""
-				})
-			}
-			return false
-		}
-
-		if (type === "response.completed") {
-			const resp = event.response as
-				| {
-						id?: string
-						usage?: {
-							input_tokens?: number
-							output_tokens?: number
-							input_tokens_details?: { cached_tokens?: number }
-						}
-				  }
-				| undefined
-			if (resp?.id !== undefined) {
-				responseId = resp.id
-			}
-			if (resp?.usage !== undefined) {
-				usage.input_tokens = resp.usage.input_tokens
-				usage.output_tokens = resp.usage.output_tokens
-				usage.cached_tokens = resp.usage.input_tokens_details?.cached_tokens
-			}
-			return true
-		}
-
-		if (type === "error" || type === "response.failed") {
-			const detail = JSON.stringify(event.error ?? event)
-			throw new Error(`Codex Responses stream error: ${detail}`)
-		}
-
-		return false
+function openNodeWebSocket(url: string, headers: Record<string, string>): WebSocket {
+	// Node 26 native WebSocket accepts `{ headers }` as its second argument at runtime.
+	const result: unknown = Reflect.construct(WebSocket, [url, { headers }])
+	if (!(result instanceof WebSocket)) {
+		throw new TypeError("Failed to construct WebSocket")
 	}
+	return result
+}
 
-	return {
-		handleEvent,
-		result(headerTurnState?: string): CodexResponseResult {
-			return {
-				responseId,
-				turnState: turnState ?? headerTurnState,
-				outputText,
-				reasoningText,
-				toolCalls,
-				usage
-			}
-		}
+function wireWebSocketLifecycle(
+	socket: WebSocket,
+	ctx: {
+		payload: Record<string, unknown>
+		acc: ReturnType<typeof createEventAccumulator>
+		signal?: AbortSignal
+		resolve: (value: CodexResponseResult) => void
+		reject: (error: Error) => void
 	}
+): void {
+	const onAbort = () => {
+		socket.close()
+		ctx.reject(ctx.signal?.reason instanceof Error ? ctx.signal.reason : new Error("Aborted"))
+	}
+	ctx.signal?.addEventListener("abort", onAbort, { once: true })
+	const cleanup = () => ctx.signal?.removeEventListener("abort", onAbort)
+
+	socket.addEventListener("open", () => socket.send(JSON.stringify(ctx.payload)))
+	socket.addEventListener("message", (msg) => {
+		try {
+			const raw = typeof msg.data === "string" ? msg.data : String(msg.data)
+			if (ctx.acc.handleRawJson(raw)) {
+				cleanup()
+				socket.close()
+				ctx.resolve(ctx.acc.result())
+			}
+		} catch (error) {
+			cleanup()
+			socket.close()
+			ctx.reject(error instanceof Error ? error : new Error(String(error)))
+		}
+	})
+	socket.addEventListener("error", () => {
+		cleanup()
+		ctx.reject(new Error("Codex Responses WebSocket transport error"))
+	})
+	socket.addEventListener("close", () => {
+		cleanup()
+		ctx.resolve(ctx.acc.result())
+	})
 }
 
 function streamViaWebSocket(options: SendCodexResponseOptions): Promise<CodexResponseResult> {
@@ -251,53 +186,22 @@ function streamViaWebSocket(options: SendCodexResponseOptions): Promise<CodexRes
 	const acc = createEventAccumulator(options.callbacks)
 
 	return new Promise<CodexResponseResult>((resolve, reject) => {
-		// Node 26 native WebSocket supports headers option in constructor init.
-		const SocketCtor = WebSocket as unknown as new (
-			url: string,
-			opts?: { headers?: Record<string, string> }
-		) => WebSocket
-		const socket = new SocketCtor(wsUrl, { headers })
-
-		const onAbort = () => {
-			socket.close()
-			reject(options.signal?.reason instanceof Error ? options.signal.reason : new Error("Aborted"))
-		}
-		options.signal?.addEventListener("abort", onAbort, { once: true })
-
-		const cleanup = () => {
-			options.signal?.removeEventListener("abort", onAbort)
-		}
-
-		socket.addEventListener("open", () => {
-			socket.send(JSON.stringify(payload))
-		})
-
-		socket.addEventListener("message", (msg) => {
-			try {
-				const raw = typeof msg.data === "string" ? msg.data : String(msg.data)
-				const parsed = JSON.parse(raw) as Record<string, unknown>
-				if (acc.handleEvent(parsed)) {
-					cleanup()
-					socket.close()
-					resolve(acc.result())
-				}
-			} catch (error) {
-				cleanup()
-				socket.close()
-				reject(error instanceof Error ? error : new Error(String(error)))
-			}
-		})
-
-		socket.addEventListener("error", () => {
-			cleanup()
-			reject(new Error("Codex Responses WebSocket transport error"))
-		})
-
-		socket.addEventListener("close", () => {
-			cleanup()
-			resolve(acc.result())
-		})
+		const socket = openNodeWebSocket(wsUrl, headers)
+		wireWebSocketLifecycle(socket, { payload, acc, signal: options.signal, resolve, reject })
 	})
+}
+
+async function consumeCodexSse(
+	body: ReadableStream<Uint8Array>,
+	opts: { headerTurnState?: string; signal?: AbortSignal; callbacks?: CodexStreamCallbacks }
+): Promise<CodexResponseResult> {
+	const acc = createEventAccumulator(opts.callbacks)
+	for await (const sse of parseSseStream(body, opts.signal)) {
+		if (sse.data === "[DONE]" || acc.handleRawJson(sse.data)) {
+			break
+		}
+	}
+	return acc.result(opts.headerTurnState)
 }
 
 /** Sends a Responses API request over HTTPS SSE (with optional zstd compression) or WebSocket. */
@@ -305,55 +209,39 @@ async function streamCodexResponse(options: SendCodexResponseOptions): Promise<C
 	if (options.transport === "websocket") {
 		return streamViaWebSocket(options)
 	}
-
-	const url = `${options.auth.baseUrl}/responses`
 	const jsonBody = JSON.stringify(buildResponsesPayload(options))
 	const useZstd = options.compressBody === true
-	const body: string | Uint8Array = useZstd ? compressZstd(jsonBody) : jsonBody
-	const headers: Record<string, string> = {
-		"content-type": "application/json",
-		accept: "text/event-stream",
-		...buildCodexHeaders(options),
-		...(useZstd ? { "content-encoding": "zstd" } : {})
-	}
-
 	const response = await fetchWithRetry({
-		url,
+		url: `${options.auth.baseUrl}/responses`,
 		method: "POST",
-		headers,
-		body,
+		headers: {
+			"content-type": "application/json",
+			accept: "text/event-stream",
+			...buildCodexHeaders(options),
+			...(useZstd ? { "content-encoding": "zstd" } : {})
+		},
+		body: useZstd ? compressZstd(jsonBody) : jsonBody,
 		signal: options.signal,
 		retry: options.retry,
 		fetchImpl: options.fetchImpl
 	})
-
 	if (response.body === null) {
 		throw new Error("Codex Responses HTTP reply had no stream body")
 	}
-
-	const headerTurnState = response.headers.get(TURN_STATE_HEADER) ?? undefined
-	const acc = createEventAccumulator(options.callbacks)
-
-	for await (const sse of parseSseStream(response.body, options.signal)) {
-		if (sse.data === "[DONE]") {
-			break
-		}
-		const parsed = JSON.parse(sse.data) as Record<string, unknown>
-		if (acc.handleEvent(parsed)) {
-			break
-		}
-	}
-
-	return acc.result(headerTurnState)
+	return consumeCodexSse(response.body, {
+		headerTurnState: response.headers.get(TURN_STATE_HEADER) ?? undefined,
+		signal: options.signal,
+		callbacks: options.callbacks
+	})
 }
 
+export { TURN_STATE_HEADER } from "#/client/responses-stream.ts"
 export {
 	buildCodexHeaders,
 	EXCLUDE_HEADER,
 	EXCLUDE_STREAM_FIELDS_HEADER,
 	RESPONSES_WEBSOCKETS_BETA,
-	streamCodexResponse,
-	TURN_STATE_HEADER
+	streamCodexResponse
 }
 export type {
 	CodexCustomToolDef,

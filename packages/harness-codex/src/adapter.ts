@@ -1,6 +1,12 @@
 import { resolveCodexCredential } from "#/client/auth.ts"
-import { type CodexInputItem, streamCodexResponse } from "#/client/responses.ts"
-import { captureCodexContext, computeCodexContextDelta } from "#/context.ts"
+import {
+	type CodexInputItem,
+	type CodexResponseResult,
+	type CodexStreamCallbacks,
+	type CodexToolCall,
+	streamCodexResponse
+} from "#/client/responses.ts"
+import { addCodexUsage, historyToCodexInput, pushCodexToolInput, pushCodexToolOutput } from "#/history.ts"
 import { loadCodexInstructions } from "#/prompts.ts"
 import { executeCodexTool, getNativeCodexTools } from "#/tools/registry.ts"
 import { randomUUID } from "node:crypto"
@@ -33,295 +39,258 @@ function mapReasoningEffort(level: ModelThinkingLevel | undefined): string | und
 	if (level === undefined || level === "none") {
 		return undefined
 	}
-	if (level === "max") {
-		return "xhigh"
-	}
-	return level
+	return level === "max" ? "xhigh" : level
 }
 
-function addUsage(total: ResponseUsage, next: ResponseUsage): void {
-	if (next.input_tokens !== undefined) {
-		total.input_tokens = (total.input_tokens ?? 0) + next.input_tokens
-	}
-	if (next.output_tokens !== undefined) {
-		total.output_tokens = (total.output_tokens ?? 0) + next.output_tokens
-	}
-	if (next.cached_tokens !== undefined) {
-		total.cached_tokens = (total.cached_tokens ?? 0) + next.cached_tokens
+function makeTextItem(id: string, text: string, provider: ConversationItemProvider): ConversationItem {
+	return {
+		id,
+		type: "message",
+		role: "assistant",
+		content: [{ type: "output_text", text }],
+		provider,
+		created_at: Date.now()
 	}
 }
 
-/** Converts unified Responses-API ConversationItem[] (including Claude items) into Codex input items. */
-function historyToCodexInput(history: readonly ConversationItem[], cwd: string, agentsMd?: string): CodexInputItem[] {
-	const items: CodexInputItem[] = []
-	const contextText = computeCodexContextDelta(undefined, captureCodexContext(cwd, agentsMd))
-	if (contextText !== undefined) {
-		items.push({ type: "message", role: "user", content: [{ type: "input_text", text: contextText }] })
-	}
+function makeReasoningItem(id: string, summary: string, provider: ConversationItemProvider): ConversationItem {
+	return { id, type: "reasoning", summary, provider, created_at: Date.now() }
+}
 
-	const customCallIds = new Set<string>()
-	for (const item of history) {
-		if (item.type === "message") {
-			let role: "user" | "assistant" | "developer" = "user"
-			if (item.role === "assistant") {
-				role = "assistant"
-			} else if (item.role === "developer") {
-				role = "developer"
+function createDeltaCollector(
+	queuedEvents: ResponseStreamEvent[],
+	provider: ConversationItemProvider
+): { callbacks: CodexStreamCallbacks; finalize: (texts: { reasoningText: string; outputText: string }) => void } {
+	const ids: { text?: string; reasoning?: string } = {}
+	return {
+		callbacks: {
+			onReasoningDelta(delta) {
+				if (ids.reasoning === undefined) {
+					ids.reasoning = `item_${randomUUID()}`
+					queuedEvents.push({
+						type: "response.output_item.added",
+						item: makeReasoningItem(ids.reasoning, "", provider)
+					})
+				}
+				queuedEvents.push({ type: "response.reasoning_summary_text.delta", item_id: ids.reasoning, delta })
+			},
+			onTextDelta(delta) {
+				if (ids.text === undefined) {
+					ids.text = `item_${randomUUID()}`
+					queuedEvents.push({
+						type: "response.output_item.added",
+						item: makeTextItem(ids.text, "", provider)
+					})
+				}
+				queuedEvents.push({ type: "response.output_text.delta", item_id: ids.text, delta })
 			}
-			const partType = role === "assistant" ? "output_text" : "input_text"
-			const text = item.content.map((part) => part.text).join("\n")
-			if (text.length > 0) {
-				items.push({ type: "message", role, content: [{ type: partType, text }] })
+		},
+		finalize({ reasoningText, outputText }) {
+			if (ids.reasoning !== undefined) {
+				queuedEvents.push({
+					type: "response.output_item.done",
+					item: makeReasoningItem(ids.reasoning, reasoningText, provider)
+				})
 			}
-		} else if (item.type === "function_call") {
-			if (item.is_custom === true) {
-				customCallIds.add(item.call_id)
-				items.push({ type: "custom_tool_call", call_id: item.call_id, name: item.name, input: item.arguments })
-			} else {
-				items.push({ type: "function_call", call_id: item.call_id, name: item.name, arguments: item.arguments })
-			}
-		} else if (item.type === "function_call_output") {
-			if (customCallIds.has(item.call_id)) {
-				items.push({ type: "custom_tool_call_output", call_id: item.call_id, output: item.output })
-			} else {
-				items.push({ type: "function_call_output", call_id: item.call_id, output: item.output })
+			if (ids.text !== undefined) {
+				queuedEvents.push({
+					type: "response.output_item.done",
+					item: makeTextItem(ids.text, outputText, provider)
+				})
 			}
 		}
 	}
+}
 
-	return items
+async function* runSingleCodexToolCall(
+	call: CodexToolCall,
+	ctx: {
+		run: HarnessRunContext
+		provider: ConversationItemProvider
+		tasks: BackgroundTaskRegistry
+		input: CodexInputItem[]
+	}
+): AsyncGenerator<ResponseStreamEvent> {
+	pushCodexToolInput(ctx.input, call)
+	const callItem: ConversationItem = {
+		id: `item_${randomUUID()}`,
+		type: "function_call",
+		call_id: call.callId,
+		name: call.name,
+		arguments: call.rawInput,
+		is_custom: call.kind === "custom",
+		provider: ctx.provider,
+		created_at: Date.now()
+	}
+	yield { type: "response.output_item.added", item: callItem }
+	yield { type: "response.output_item.done", item: callItem }
+
+	const startedAt = Date.now()
+	const result = await executeCodexTool({ name: call.name, rawInput: call.rawInput }, ctx.run.virtualEnv, ctx.tasks)
+	const outputItem: ConversationItem = {
+		id: `item_${randomUUID()}`,
+		type: "function_call_output",
+		call_id: call.callId,
+		output: result.output,
+		is_error: result.isError,
+		duration_ms: Date.now() - startedAt,
+		created_at: Date.now()
+	}
+	yield { type: "response.output_item.added", item: outputItem }
+	yield { type: "response.output_item.done", item: outputItem }
+	pushCodexToolOutput(ctx.input, call, result.output)
+}
+
+interface CodexRunState {
+	run: HarnessRunContext
+	model: ModelId
+	provider: ConversationItemProvider
+	options: CodexHarnessAdapterOptions
+	fetchImpl: typeof fetch
+	tasks: BackgroundTaskRegistry
+	totalUsage: ResponseUsage
+}
+
+interface CodexSession {
+	auth: Awaited<ReturnType<typeof resolveCodexCredential>>
+	instructions: string
+	tools: ReturnType<typeof getNativeCodexTools>
+	input: CodexInputItem[]
+	turnState?: string
+}
+
+function recordRoundOutput(state: CodexRunState, session: CodexSession, response: CodexResponseResult): void {
+	session.turnState = response.turnState ?? session.turnState
+	addCodexUsage(state.totalUsage, response.usage)
+	if (response.outputText.length > 0) {
+		session.input.push({
+			type: "message",
+			role: "assistant",
+			content: [{ type: "output_text", text: response.outputText }]
+		})
+	}
+}
+
+async function* runOneCodexRound(
+	state: CodexRunState,
+	session: CodexSession
+): AsyncGenerator<ResponseStreamEvent, boolean> {
+	const queuedEvents: ResponseStreamEvent[] = []
+	const collector = createDeltaCollector(queuedEvents, state.provider)
+	const response = await streamCodexResponse({
+		auth: session.auth,
+		transport: state.options.transport,
+		compressBody: state.options.compressBody,
+		sessionId: state.run.conversationId,
+		threadId: state.run.conversationId,
+		turnState: session.turnState,
+		model: state.model,
+		instructions: session.instructions,
+		input: session.input,
+		tools: session.tools,
+		reasoningEffort: mapReasoningEffort(state.run.thinking),
+		signal: state.run.abortSignal,
+		retry: state.options.retry,
+		fetchImpl: state.fetchImpl,
+		callbacks: collector.callbacks
+	})
+	collector.finalize(response)
+	yield* queuedEvents
+	recordRoundOutput(state, session, response)
+	for (const call of response.toolCalls) {
+		yield* runSingleCodexToolCall(call, {
+			run: state.run,
+			provider: state.provider,
+			tasks: state.tasks,
+			input: session.input
+		})
+	}
+	return response.toolCalls.length > 0
+}
+
+async function* runCodexRounds(state: CodexRunState): AsyncGenerator<ResponseStreamEvent, "completed" | "cancelled"> {
+	const session: CodexSession = {
+		auth: await resolveCodexCredential(state.run.credential, state.fetchImpl),
+		instructions: loadCodexInstructions(state.model),
+		tools: getNativeCodexTools(),
+		input: historyToCodexInput(state.run.history, state.run.virtualEnv.rootDir, state.options.agentsMd)
+	}
+	for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
+		if (state.run.abortSignal.aborted) {
+			return "cancelled"
+		}
+		if (!(yield* runOneCodexRound(state, session))) {
+			break
+		}
+	}
+	return "completed"
+}
+
+function formatCodexError(run: HarnessRunContext, totalUsage: ResponseUsage, error: unknown): ResponseStreamEvent {
+	if (run.abortSignal.aborted) {
+		return { type: "response.completed", response_id: run.responseId, status: "cancelled", usage: totalUsage }
+	}
+	const message = error instanceof Error ? error.message : String(error)
+	return {
+		type: "response.completed",
+		response_id: run.responseId,
+		status: "failed",
+		usage: totalUsage,
+		error: message
+	}
+}
+
+async function* streamCodexAdapterResponse(
+	run: HarnessRunContext,
+	deps: {
+		defaultModel: string
+		options: CodexHarnessAdapterOptions
+		fetchImpl: typeof fetch
+		tasks: BackgroundTaskRegistry
+	}
+): AsyncGenerator<ResponseStreamEvent> {
+	const model = ModelId.parse(run.model ?? deps.defaultModel)
+	const provider: ConversationItemProvider = { type: "codex", model, account_id: run.accountId }
+	const totalUsage: ResponseUsage = {}
+	yield {
+		type: "response.created",
+		response_id: run.responseId,
+		conversation_id: run.conversationId,
+		provider: "codex",
+		account_id: run.accountId,
+		model
+	}
+
+	try {
+		const status = yield* runCodexRounds({
+			run,
+			model,
+			provider,
+			options: deps.options,
+			fetchImpl: deps.fetchImpl,
+			tasks: deps.tasks,
+			totalUsage
+		})
+		yield { type: "response.completed", response_id: run.responseId, status, usage: totalUsage }
+	} catch (error) {
+		yield formatCodexError(run, totalUsage, error)
+	}
 }
 
 /** Creates a HarnessAdapter emulating OpenAI Codex CLI over unified Responses-API items and events. */
 function createCodexHarnessAdapter(options: CodexHarnessAdapterOptions = {}): HarnessAdapter {
-	const tasks = new BackgroundTaskRegistry()
-	const defaultModel = options.defaultModel ?? DEFAULT_CODEX_MODEL
-	const fetchImpl = options.fetchImpl ?? fetch
-
+	const deps = {
+		defaultModel: options.defaultModel ?? DEFAULT_CODEX_MODEL,
+		options,
+		fetchImpl: options.fetchImpl ?? fetch,
+		tasks: new BackgroundTaskRegistry()
+	}
 	return {
 		id: "codex",
-
-		async *streamResponse(ctx: HarnessRunContext): AsyncIterable<ResponseStreamEvent> {
-			const model = ModelId.parse(ctx.model ?? defaultModel)
-			const provider: ConversationItemProvider = { type: "codex", model, account_id: ctx.accountId }
-			const totalUsage: ResponseUsage = {}
-
-			yield {
-				type: "response.created",
-				response_id: ctx.responseId,
-				conversation_id: ctx.conversationId,
-				provider: "codex",
-				account_id: ctx.accountId,
-				model
-			}
-
-			try {
-				const auth = await resolveCodexCredential(ctx.credential, fetchImpl)
-				const instructions = loadCodexInstructions(model)
-				const tools = getNativeCodexTools()
-				const reasoningEffort = mapReasoningEffort(ctx.thinking)
-				const input = historyToCodexInput(ctx.history, ctx.virtualEnv.rootDir, options.agentsMd)
-				let turnState: string | undefined
-
-				for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
-					if (ctx.abortSignal.aborted) {
-						yield {
-							type: "response.completed",
-							response_id: ctx.responseId,
-							status: "cancelled",
-							usage: totalUsage
-						}
-						return
-					}
-
-					const queuedEvents: ResponseStreamEvent[] = []
-					let textItemId: string | undefined
-					let reasoningItemId: string | undefined
-
-					const response = await streamCodexResponse({
-						auth,
-						transport: options.transport,
-						compressBody: options.compressBody,
-						sessionId: ctx.conversationId,
-						threadId: ctx.conversationId,
-						turnState,
-						model,
-						instructions,
-						input,
-						tools,
-						reasoningEffort,
-						signal: ctx.abortSignal,
-						retry: options.retry,
-						fetchImpl,
-						callbacks: {
-							onReasoningDelta(delta) {
-								if (reasoningItemId === undefined) {
-									reasoningItemId = `item_${randomUUID()}`
-									queuedEvents.push({
-										type: "response.output_item.added",
-										item: {
-											id: reasoningItemId,
-											type: "reasoning",
-											summary: "",
-											provider,
-											created_at: Date.now()
-										}
-									})
-								}
-								queuedEvents.push({
-									type: "response.reasoning_summary_text.delta",
-									item_id: reasoningItemId,
-									delta
-								})
-							},
-							onTextDelta(delta) {
-								if (textItemId === undefined) {
-									textItemId = `item_${randomUUID()}`
-									queuedEvents.push({
-										type: "response.output_item.added",
-										item: {
-											id: textItemId,
-											type: "message",
-											role: "assistant",
-											content: [{ type: "output_text", text: "" }],
-											provider,
-											created_at: Date.now()
-										}
-									})
-								}
-								queuedEvents.push({ type: "response.output_text.delta", item_id: textItemId, delta })
-							}
-						}
-					})
-
-					if (reasoningItemId !== undefined) {
-						queuedEvents.push({
-							type: "response.output_item.done",
-							item: {
-								id: reasoningItemId,
-								type: "reasoning",
-								summary: response.reasoningText,
-								provider,
-								created_at: Date.now()
-							}
-						})
-					}
-					if (textItemId !== undefined) {
-						queuedEvents.push({
-							type: "response.output_item.done",
-							item: {
-								id: textItemId,
-								type: "message",
-								role: "assistant",
-								content: [{ type: "output_text", text: response.outputText }],
-								provider,
-								created_at: Date.now()
-							}
-						})
-					}
-
-					for (const event of queuedEvents) {
-						yield event
-					}
-
-					turnState = response.turnState ?? turnState
-					addUsage(totalUsage, response.usage)
-
-					if (response.outputText.length > 0) {
-						input.push({
-							type: "message",
-							role: "assistant",
-							content: [{ type: "output_text", text: response.outputText }]
-						})
-					}
-
-					if (response.toolCalls.length === 0) {
-						break
-					}
-
-					for (const call of response.toolCalls) {
-						const isCustom = call.kind === "custom"
-						if (isCustom) {
-							input.push({
-								type: "custom_tool_call",
-								call_id: call.callId,
-								name: call.name,
-								input: call.rawInput
-							})
-						} else {
-							input.push({
-								type: "function_call",
-								call_id: call.callId,
-								name: call.name,
-								arguments: call.rawInput
-							})
-						}
-
-						const callItem: ConversationItem = {
-							id: `item_${randomUUID()}`,
-							type: "function_call",
-							call_id: call.callId,
-							name: call.name,
-							arguments: call.rawInput,
-							is_custom: isCustom,
-							provider,
-							created_at: Date.now()
-						}
-						yield { type: "response.output_item.added", item: callItem }
-						yield { type: "response.output_item.done", item: callItem }
-
-						const startedAt = Date.now()
-						const result = await executeCodexTool(call.name, call.rawInput, ctx.virtualEnv, tasks)
-						const durationMs = Date.now() - startedAt
-
-						const outputItem: ConversationItem = {
-							id: `item_${randomUUID()}`,
-							type: "function_call_output",
-							call_id: call.callId,
-							output: result.output,
-							is_error: result.isError,
-							duration_ms: durationMs,
-							created_at: Date.now()
-						}
-						yield { type: "response.output_item.added", item: outputItem }
-						yield { type: "response.output_item.done", item: outputItem }
-
-						if (isCustom) {
-							input.push({ type: "custom_tool_call_output", call_id: call.callId, output: result.output })
-						} else {
-							input.push({ type: "function_call_output", call_id: call.callId, output: result.output })
-						}
-					}
-				}
-
-				yield {
-					type: "response.completed",
-					response_id: ctx.responseId,
-					status: "completed",
-					usage: totalUsage
-				}
-			} catch (error) {
-				if (ctx.abortSignal.aborted) {
-					yield {
-						type: "response.completed",
-						response_id: ctx.responseId,
-						status: "cancelled",
-						usage: totalUsage
-					}
-				} else {
-					const message = error instanceof Error ? error.message : String(error)
-					yield {
-						type: "response.completed",
-						response_id: ctx.responseId,
-						status: "failed",
-						usage: totalUsage,
-						error: message
-					}
-				}
-			}
-		}
+		streamResponse: (ctx) => streamCodexAdapterResponse(ctx, deps)
 	}
 }
 
-export { createCodexHarnessAdapter, historyToCodexInput }
+export { historyToCodexInput } from "#/history.ts"
+export { createCodexHarnessAdapter }
 export type { CodexHarnessAdapterOptions }
