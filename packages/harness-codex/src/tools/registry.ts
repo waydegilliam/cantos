@@ -96,7 +96,12 @@ const AUX_TOOL_DEFS: readonly CodexToolDef[] = [
 	}
 ]
 
-/** Returns Codex's standard direct native tool declarations (including freeform Lark apply_patch). */
+/**
+ * Returns Codex's standard direct native tool declarations.
+ *
+ * Declares `apply_patch` as a `custom` tool backed by the pinned Lark grammar
+ * so the model emits raw freeform patches instead of JSON-escaped diffs.
+ */
 function getNativeCodexTools(): CodexToolDef[] {
 	return [
 		...EXEC_TOOL_DEFS,
@@ -202,7 +207,13 @@ async function dispatchCodexTool(
 		: { output: `Unsupported Codex tool: ${call.name}`, isError: true }
 }
 
-/** Executes a native Codex tool call against HarnessToolEnvironment and BackgroundTaskRegistry. */
+/**
+ * Executes a native Codex tool call against `HarnessToolEnvironment`.
+ *
+ * Catches all execution errors and returns `{ output, isError: true }` so
+ * failed commands or unapplied patches report back to the model instead of
+ * terminating the turn.
+ */
 async function executeCodexTool(
 	call: { name: string; rawInput: string },
 	env: HarnessToolEnvironment,

@@ -81,6 +81,13 @@ interface SendCodexResponseOptions {
 	callbacks?: CodexStreamCallbacks
 }
 
+/**
+ * Builds the Codex CLI HTTP/WebSocket request headers for a Responses turn.
+ *
+ * Attaches `originator`, `version`, `session-id`, `thread-id`, exclusion
+ * headers, and optional `ChatGPT-Account-ID` / `x-codex-turn-state` so the
+ * backend routes the turn with sticky cache affinity.
+ */
 function buildCodexHeaders(options: SendCodexResponseOptions): Record<string, string> {
 	const headers: Record<string, string> = {
 		authorization: `Bearer ${options.auth.bearer}`,
@@ -204,7 +211,14 @@ async function consumeCodexSse(
 	return acc.result(opts.headerTurnState)
 }
 
-/** Sends a Responses API request over HTTPS SSE (with optional zstd compression) or WebSocket. */
+/**
+ * Sends a Codex Responses API request over HTTPS SSE or WebSocket.
+ *
+ * Supports optional zstd request-body compression on HTTP and accumulates text,
+ * reasoning, tool calls, usage, and `x-codex-turn-state` across the stream.
+ *
+ * @throws {Error} When the HTTP reply has no stream body or the WebSocket errors.
+ */
 async function streamCodexResponse(options: SendCodexResponseOptions): Promise<CodexResponseResult> {
 	if (options.transport === "websocket") {
 		return streamViaWebSocket(options)

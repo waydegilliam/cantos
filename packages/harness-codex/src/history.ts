@@ -1,7 +1,7 @@
 import type { CodexInputItem, CodexToolCall } from "#/client/responses.ts"
 import { captureCodexContext, computeCodexContextDelta } from "#/context.ts"
 
-import type { ConversationItem, ResponseUsage } from "@cantos/core"
+import type { ConversationItem, ConversationItemProvider, ResponseUsage } from "@cantos/core"
 
 function resolveMessageRole(role: string): "user" | "assistant" | "developer" {
 	if (role === "assistant" || role === "developer") {
@@ -45,7 +45,14 @@ function appendHistoryItem(items: CodexInputItem[], item: ConversationItem, cust
 	}
 }
 
-/** Converts unified Responses-API ConversationItem[] (including Claude items) into Codex input items. */
+/**
+ * Converts unified `ConversationItem[]` history into Codex Responses `input` items.
+ *
+ * Prepends the initial `<environment_context>` (and `AGENTS.md`) message, maps
+ * `is_custom` calls to `custom_tool_call` / `custom_tool_call_output` pairs,
+ * and filters out provider-specific reasoning items so cross-provider turns
+ * (e.g. from Claude) replay cleanly against the Codex Responses API.
+ */
 function historyToCodexInput(history: readonly ConversationItem[], cwd: string, agentsMd?: string): CodexInputItem[] {
 	const items: CodexInputItem[] = []
 	const contextText = computeCodexContextDelta(undefined, captureCodexContext(cwd, agentsMd))
@@ -87,4 +94,19 @@ function addCodexUsage(total: ResponseUsage, next: ResponseUsage): void {
 	}
 }
 
-export { addCodexUsage, historyToCodexInput, pushCodexToolInput, pushCodexToolOutput }
+function makeTextItem(id: string, text: string, provider: ConversationItemProvider): ConversationItem {
+	return {
+		id,
+		type: "message",
+		role: "assistant",
+		content: [{ type: "output_text", text }],
+		provider,
+		created_at: Date.now()
+	}
+}
+
+function makeReasoningItem(id: string, summary: string, provider: ConversationItemProvider): ConversationItem {
+	return { id, type: "reasoning", summary, provider, created_at: Date.now() }
+}
+
+export { addCodexUsage, historyToCodexInput, makeReasoningItem, makeTextItem, pushCodexToolInput, pushCodexToolOutput }

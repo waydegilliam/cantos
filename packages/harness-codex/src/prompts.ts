@@ -14,7 +14,13 @@ function loadPromptFile(fileName: string): string {
 	return content
 }
 
-/** Resolves the pinned Codex base instruction prompt for a given model slug. */
+/**
+ * Resolves the pinned Codex base instruction prompt for a given model slug.
+ *
+ * Maps each supported model family to its model-specific upstream prompt
+ * (`sol-6.2.md`, `sol.md`, `astra.md`, `luna.md`) and falls back to
+ * `codex-unknown-model.md` so unrecognized slugs still get valid instructions.
+ */
 function loadCodexInstructions(model: string): string {
 	const slug = model.toLowerCase()
 	if (slug === "gpt-6.2-sol" || slug === "gpt-6.2-astra") {
@@ -32,7 +38,12 @@ function loadCodexInstructions(model: string): string {
 	return loadPromptFile("codex-unknown-model.md")
 }
 
-/** Returns the pinned Codex compaction prompt. */
+/**
+ * Returns the pinned Codex compaction prompt markdown.
+ *
+ * Keeps context-compaction instructions byte-identical to the captured upstream
+ * Codex CLI release rather than drifting on hand-edited summaries.
+ */
 function loadCodexCompactPrompt(): string {
 	return loadPromptFile("compact.md")
 }

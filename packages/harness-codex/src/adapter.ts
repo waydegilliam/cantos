@@ -6,7 +6,14 @@ import {
 	type CodexToolCall,
 	streamCodexResponse
 } from "#/client/responses.ts"
-import { addCodexUsage, historyToCodexInput, pushCodexToolInput, pushCodexToolOutput } from "#/history.ts"
+import {
+	addCodexUsage,
+	historyToCodexInput,
+	makeReasoningItem,
+	makeTextItem,
+	pushCodexToolInput,
+	pushCodexToolOutput
+} from "#/history.ts"
 import { loadCodexInstructions } from "#/prompts.ts"
 import { executeCodexTool, getNativeCodexTools } from "#/tools/registry.ts"
 import { randomUUID } from "node:crypto"
@@ -40,21 +47,6 @@ function mapReasoningEffort(level: ModelThinkingLevel | undefined): string | und
 		return undefined
 	}
 	return level === "max" ? "xhigh" : level
-}
-
-function makeTextItem(id: string, text: string, provider: ConversationItemProvider): ConversationItem {
-	return {
-		id,
-		type: "message",
-		role: "assistant",
-		content: [{ type: "output_text", text }],
-		provider,
-		created_at: Date.now()
-	}
-}
-
-function makeReasoningItem(id: string, summary: string, provider: ConversationItemProvider): ConversationItem {
-	return { id, type: "reasoning", summary, provider, created_at: Date.now() }
 }
 
 function createDeltaCollector(
@@ -277,7 +269,13 @@ async function* streamCodexAdapterResponse(
 	}
 }
 
-/** Creates a HarnessAdapter emulating OpenAI Codex CLI over unified Responses-API items and events. */
+/**
+ * Creates a `HarnessAdapter` emulating OpenAI Codex CLI over Responses-API events.
+ *
+ * Bridges Cantos's provider-agnostic `ConversationItem` stream to the Codex
+ * Responses API (API-key or ChatGPT OAuth, SSE or WebSocket), carrying forward
+ * `x-codex-turn-state` and executing native tools until completion or cap.
+ */
 function createCodexHarnessAdapter(options: CodexHarnessAdapterOptions = {}): HarnessAdapter {
 	const deps = {
 		defaultModel: options.defaultModel ?? DEFAULT_CODEX_MODEL,

@@ -127,7 +127,14 @@ function skipToBeginPatch(cursor: PatchCursor): void {
 	cursor.idx += 1
 }
 
-/** Parses a Codex freeform apply_patch payload into structured file hunks. */
+/**
+ * Parses a Codex freeform `apply_patch` payload into structured file hunks.
+ *
+ * Enforces the `*** Begin Patch` / `*** End Patch` envelope and supports add,
+ * delete, update, and `*** Move to:` hunks without requiring JSON escaping.
+ *
+ * @throws {Error} When the required begin/end patch delimiters are missing.
+ */
 function parseApplyPatch(raw: string): PatchHunk[] {
 	const cursor: PatchCursor = { lines: raw.replaceAll("\r\n", "\n").split("\n"), idx: 0 }
 	skipToBeginPatch(cursor)
@@ -213,7 +220,14 @@ async function applySingleHunk(hunk: PatchHunk, env: HarnessToolEnvironment): Pr
 	return applyUpdateHunk(hunk, targetPath, env)
 }
 
-/** Parses and applies a Codex freeform patch against HarnessToolEnvironment. */
+/**
+ * Parses and applies a Codex freeform patch against `HarnessToolEnvironment`.
+ *
+ * Matches context lines with exact, right-trimmed, and trimmed fallbacks so
+ * minor whitespace drift in model-generated hunks still applies cleanly.
+ *
+ * @throws {Error} When the patch is malformed or an update hunk's context is not found.
+ */
 async function executeApplyPatch(rawPatch: string, env: HarnessToolEnvironment): Promise<string> {
 	const summary: string[] = []
 	for (const hunk of parseApplyPatch(rawPatch)) {
