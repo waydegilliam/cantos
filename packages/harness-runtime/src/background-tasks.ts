@@ -1,0 +1,216 @@
+import type { VirtualExecResult, VirtualToolEnvironment } from "@cantos/core"
+
+/** Status snapshot of a background command or scheduled timer. */
+interface BackgroundTaskInfo {
+	id: string
+	kind: "command" | "timer"
+	label: string
+	status: "running" | "completed" | "failed" | "killed"
+	startedAt: string
+	completedAt?: string
+	stdout: string
+	stderr: string
+	exitCode?: number
+}
+
+/** Notification emitted when a background command or timer finishes. */
+interface BackgroundNotification {
+	taskId: string
+	kind: "command" | "timer"
+	summary: string
+}
+
+interface StartCommandResult {
+	completed: boolean
+	taskId: string
+	result?: VirtualExecResult
+}
+
+/** Tracks backgrounded shell commands and one-shot timers over VirtualToolEnvironment. */
+class BackgroundTaskRegistry {
+	readonly #tasks = new Map<string, BackgroundTaskInfo>()
+	readonly #timers = new Map<string, ReturnType<typeof setTimeout>>()
+	readonly #notifications: BackgroundNotification[] = []
+	#nextId = 1
+
+	async runWithYield(
+		env: VirtualToolEnvironment,
+		command: string,
+		opts: { cwd?: string; timeoutMs?: number; yieldAfterMs?: number; forceBackground?: boolean } = {}
+	): Promise<StartCommandResult> {
+		const id = `task_${this.#nextId}`
+		this.#nextId += 1
+		const info: BackgroundTaskInfo = {
+			id,
+			kind: "command",
+			label: command,
+			status: "running",
+			startedAt: new Date().toISOString(),
+			stdout: "",
+			stderr: ""
+		}
+		this.#tasks.set(id, info)
+
+		const execPromise = env
+			.exec(command, { cwd: opts.cwd, timeoutMs: opts.timeoutMs })
+			.then((result) => {
+				if (info.status === "running") {
+					info.status = result.exitCode === 0 ? "completed" : "failed"
+					info.completedAt = new Date().toISOString()
+					info.stdout = result.stdout
+					info.stderr = result.stderr
+					info.exitCode = result.exitCode
+				}
+				return result
+			})
+			.catch((error: unknown) => {
+				const message = error instanceof Error ? error.message : String(error)
+				if (info.status === "running") {
+					info.status = "failed"
+					info.completedAt = new Date().toISOString()
+					info.stderr = message
+					info.exitCode = 1
+				}
+				return { stdout: "", stderr: message, exitCode: 1 }
+			})
+
+		if (opts.forceBackground === true) {
+			void execPromise.then((res) => {
+				this.#notifications.push({
+					taskId: id,
+					kind: "command",
+					summary: `Background command ${id} exited with code ${res.exitCode}`
+				})
+			})
+			return { completed: false, taskId: id }
+		}
+
+		const yieldMs = opts.yieldAfterMs
+		if (yieldMs === undefined || yieldMs <= 0) {
+			const result = await execPromise
+			return { completed: true, taskId: id, result }
+		}
+
+		let timer: ReturnType<typeof setTimeout> | undefined
+		const outcome = await Promise.race([
+			execPromise.then((result) => ({ kind: "done" as const, result })),
+			new Promise<{ kind: "yield" }>((resolve) => {
+				timer = setTimeout(() => {
+					resolve({ kind: "yield" })
+				}, yieldMs)
+			})
+		])
+
+		if (timer !== undefined) {
+			clearTimeout(timer)
+		}
+
+		if (outcome.kind === "done") {
+			return { completed: true, taskId: id, result: outcome.result }
+		}
+
+		void execPromise.then((res) => {
+			this.#notifications.push({
+				taskId: id,
+				kind: "command",
+				summary: `Background command ${id} exited with code ${res.exitCode}`
+			})
+		})
+		return { completed: false, taskId: id }
+	}
+
+	scheduleTimer(durationSeconds: number, prompt: string): string {
+		const id = `timer_${this.#nextId}`
+		this.#nextId += 1
+		const info: BackgroundTaskInfo = {
+			id,
+			kind: "timer",
+			label: prompt,
+			status: "running",
+			startedAt: new Date().toISOString(),
+			stdout: "",
+			stderr: ""
+		}
+		this.#tasks.set(id, info)
+
+		const timer = setTimeout(
+			() => {
+				this.#timers.delete(id)
+				if (info.status === "running") {
+					info.status = "completed"
+					info.completedAt = new Date().toISOString()
+					info.stdout = prompt
+					this.#notifications.push({
+						taskId: id,
+						kind: "timer",
+						summary: prompt
+					})
+				}
+			},
+			Math.max(0, durationSeconds * 1000)
+		)
+
+		this.#timers.set(id, timer)
+		return id
+	}
+
+	list(): BackgroundTaskInfo[] {
+		const out: BackgroundTaskInfo[] = []
+		for (const task of this.#tasks.values()) {
+			out.push({ ...task })
+		}
+		return out
+	}
+
+	get(taskId: string): BackgroundTaskInfo | undefined {
+		const task = this.#tasks.get(taskId)
+		return task === undefined ? undefined : { ...task }
+	}
+
+	kill(taskId: string): boolean {
+		const task = this.#tasks.get(taskId)
+		if (task === undefined) {
+			return false
+		}
+		const timer = this.#timers.get(taskId)
+		if (timer !== undefined) {
+			clearTimeout(timer)
+			this.#timers.delete(taskId)
+		}
+		task.status = "killed"
+		task.completedAt = new Date().toISOString()
+		return true
+	}
+
+	drainNotifications(): BackgroundNotification[] {
+		return this.#notifications.splice(0)
+	}
+
+	pendingCounts(): { backgroundTasks: number; scheduledWakeups: number } {
+		let backgroundTasks = 0
+		let scheduledWakeups = 0
+		for (const task of this.#tasks.values()) {
+			if (task.status !== "running") {
+				continue
+			}
+			if (task.kind === "command") {
+				backgroundTasks += 1
+			} else {
+				scheduledWakeups += 1
+			}
+		}
+		return { backgroundTasks, scheduledWakeups }
+	}
+
+	clearAll(): void {
+		for (const timer of this.#timers.values()) {
+			clearTimeout(timer)
+		}
+		this.#timers.clear()
+		this.#tasks.clear()
+		this.#notifications.length = 0
+	}
+}
+
+export { BackgroundTaskRegistry }
+export type { BackgroundNotification, BackgroundTaskInfo, StartCommandResult }
