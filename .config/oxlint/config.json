@@ -111,6 +111,7 @@
 			}
 		],
 		"unicorn/no-array-for-each": "error",
+		"unicorn/number-literal-case": "off",
 		"unicorn/prefer-node-protocol": "error",
 		"unicorn/no-useless-undefined": [
 			"error",
@@ -132,26 +133,20 @@
 				"**/.config/**/*.ts",
 				"**/vite.config.ts",
 				"**/services/**/*.ts",
-				"**/packages/core/**/*.ts",
 				"**/packages/harness-*/**/*.ts"
 			],
 			"rules": {
-				"import/no-nodejs-modules": "off"
+				"import/no-nodejs-modules": "off",
+				"no-await-in-loop": "off"
 			}
 		},
 		{
-			"files": ["**/packages/harness-*/**/*.ts"],
+			"files": ["**/*.test.ts", "**/*.test.tsx"],
 			"rules": {
-				"no-await-in-loop": "off",
-				"no-continue": "off",
-				"max-statements": "off",
-				"max-lines-per-function": "off",
 				"max-lines": "off",
-				"max-depth": "off",
-				"max-params": "off",
-				"init-declarations": "off",
-				"unicorn/number-literal-case": "off",
-				"typescript/no-unsafe-type-assertion": "off"
+				"max-lines-per-function": "off",
+				"max-statements": "off",
+				"unicorn/max-nested-calls": "off"
 			}
 		},
 		{

@@ -26,6 +26,41 @@ interface StartCommandResult {
 	result?: HarnessToolExecResult
 }
 
+function recordTaskResult(info: BackgroundTaskInfo, result: HarnessToolExecResult): HarnessToolExecResult {
+	if (info.status === "running") {
+		info.status = result.exitCode === 0 ? "completed" : "failed"
+		info.completedAt = new Date().toISOString()
+		info.stdout = result.stdout
+		info.stderr = result.stderr
+		info.exitCode = result.exitCode
+	}
+	return result
+}
+
+function recordTaskError(info: BackgroundTaskInfo, error: unknown): HarnessToolExecResult {
+	const message = error instanceof Error ? error.message : String(error)
+	return recordTaskResult(info, { stdout: "", stderr: message, exitCode: 1 })
+}
+
+async function raceWithYield(
+	execPromise: Promise<HarnessToolExecResult>,
+	yieldMs: number
+): Promise<{ kind: "done"; result: HarnessToolExecResult } | { kind: "yield" }> {
+	const holder: { timer?: ReturnType<typeof setTimeout> } = {}
+	try {
+		return await Promise.race([
+			execPromise.then((result) => ({ kind: "done" as const, result })),
+			new Promise<{ kind: "yield" }>((resolve) => {
+				holder.timer = setTimeout(() => resolve({ kind: "yield" }), yieldMs)
+			})
+		])
+	} finally {
+		if (holder.timer !== undefined) {
+			clearTimeout(holder.timer)
+		}
+	}
+}
+
 /** Tracks backgrounded shell commands and one-shot timers over HarnessToolEnvironment. */
 class BackgroundTaskRegistry {
 	readonly #tasks = new Map<string, BackgroundTaskInfo>()
@@ -33,11 +68,17 @@ class BackgroundTaskRegistry {
 	readonly #notifications: BackgroundNotification[] = []
 	#nextId = 1
 
-	async runWithYield(
-		env: HarnessToolEnvironment,
-		command: string,
-		opts: { cwd?: string; timeoutMs?: number; yieldAfterMs?: number; forceBackground?: boolean } = {}
-	): Promise<StartCommandResult> {
+	#notifyOnFinish(id: string, execPromise: Promise<HarnessToolExecResult>): void {
+		void execPromise.then((res) => {
+			this.#notifications.push({
+				taskId: id,
+				kind: "command",
+				summary: `Background command ${id} exited with code ${res.exitCode}`
+			})
+		})
+	}
+
+	#createCommandTask(command: string): BackgroundTaskInfo {
 		const id = `task_${this.#nextId}`
 		this.#nextId += 1
 		const info: BackgroundTaskInfo = {
@@ -50,73 +91,41 @@ class BackgroundTaskRegistry {
 			stderr: ""
 		}
 		this.#tasks.set(id, info)
+		return info
+	}
 
-		const execPromise = env
-			.exec(command, { cwd: opts.cwd, timeoutMs: opts.timeoutMs })
-			.then((result) => {
-				if (info.status === "running") {
-					info.status = result.exitCode === 0 ? "completed" : "failed"
-					info.completedAt = new Date().toISOString()
-					info.stdout = result.stdout
-					info.stderr = result.stderr
-					info.exitCode = result.exitCode
-				}
-				return result
-			})
-			.catch((error: unknown) => {
-				const message = error instanceof Error ? error.message : String(error)
-				if (info.status === "running") {
-					info.status = "failed"
-					info.completedAt = new Date().toISOString()
-					info.stderr = message
-					info.exitCode = 1
-				}
-				return { stdout: "", stderr: message, exitCode: 1 }
-			})
-
-		if (opts.forceBackground === true) {
-			void execPromise.then((res) => {
-				this.#notifications.push({
-					taskId: id,
-					kind: "command",
-					summary: `Background command ${id} exited with code ${res.exitCode}`
-				})
-			})
-			return { completed: false, taskId: id }
+	async #settleWithYield(
+		id: string,
+		execPromise: Promise<HarnessToolExecResult>,
+		yieldAfterMs?: number
+	): Promise<StartCommandResult> {
+		if (yieldAfterMs === undefined || yieldAfterMs <= 0) {
+			return { completed: true, taskId: id, result: await execPromise }
 		}
-
-		const yieldMs = opts.yieldAfterMs
-		if (yieldMs === undefined || yieldMs <= 0) {
-			const result = await execPromise
-			return { completed: true, taskId: id, result }
-		}
-
-		let timer: ReturnType<typeof setTimeout> | undefined
-		const outcome = await Promise.race([
-			execPromise.then((result) => ({ kind: "done" as const, result })),
-			new Promise<{ kind: "yield" }>((resolve) => {
-				timer = setTimeout(() => {
-					resolve({ kind: "yield" })
-				}, yieldMs)
-			})
-		])
-
-		if (timer !== undefined) {
-			clearTimeout(timer)
-		}
-
+		const outcome = await raceWithYield(execPromise, yieldAfterMs)
 		if (outcome.kind === "done") {
 			return { completed: true, taskId: id, result: outcome.result }
 		}
-
-		void execPromise.then((res) => {
-			this.#notifications.push({
-				taskId: id,
-				kind: "command",
-				summary: `Background command ${id} exited with code ${res.exitCode}`
-			})
-		})
+		this.#notifyOnFinish(id, execPromise)
 		return { completed: false, taskId: id }
+	}
+
+	runWithYield(
+		env: HarnessToolEnvironment,
+		command: string,
+		opts: { cwd?: string; timeoutMs?: number; yieldAfterMs?: number; forceBackground?: boolean } = {}
+	): Promise<StartCommandResult> {
+		const info = this.#createCommandTask(command)
+		const execPromise = env
+			.exec(command, { cwd: opts.cwd, timeoutMs: opts.timeoutMs })
+			.then((result) => recordTaskResult(info, result))
+			.catch((error: unknown) => recordTaskError(info, error))
+
+		if (opts.forceBackground === true) {
+			this.#notifyOnFinish(info.id, execPromise)
+			return Promise.resolve({ completed: false, taskId: info.id })
+		}
+		return this.#settleWithYield(info.id, execPromise, opts.yieldAfterMs)
 	}
 
 	scheduleTimer(durationSeconds: number, prompt: string): string {
@@ -140,11 +149,7 @@ class BackgroundTaskRegistry {
 					info.status = "completed"
 					info.completedAt = new Date().toISOString()
 					info.stdout = prompt
-					this.#notifications.push({
-						taskId: id,
-						kind: "timer",
-						summary: prompt
-					})
+					this.#notifications.push({ taskId: id, kind: "timer", summary: prompt })
 				}
 			},
 			Math.max(0, durationSeconds * 1000)
@@ -190,13 +195,12 @@ class BackgroundTaskRegistry {
 		let backgroundTasks = 0
 		let scheduledWakeups = 0
 		for (const task of this.#tasks.values()) {
-			if (task.status !== "running") {
-				continue
-			}
-			if (task.kind === "command") {
-				backgroundTasks += 1
-			} else {
-				scheduledWakeups += 1
+			if (task.status === "running") {
+				if (task.kind === "command") {
+					backgroundTasks += 1
+				} else {
+					scheduledWakeups += 1
+				}
 			}
 		}
 		return { backgroundTasks, scheduledWakeups }
