@@ -1,7 +1,7 @@
 # `@cantos/harness-claude`
 
 Emulated **Claude Code** TypeScript harness adapter implementing `@cantos/core`'s `HarnessAdapter` contract over
-`VirtualToolEnvironment`.
+`HarnessToolEnvironment`.
 
 - **Pinned upstream CLI:** `@anthropic-ai/claude-code@2.1.325` (`prompts/upstream.json`, `tools/upstream.json`,
   `upstream/golden-requests.json`)
@@ -22,12 +22,12 @@ Emulated **Claude Code** TypeScript harness adapter implementing `@cantos/core`'
 
 | Tool                                                                                        | Status          | Notes                                                                                                           |
 | ------------------------------------------------------------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------- |
-| `Bash`                                                                                      | **Implemented** | Runs via `VirtualToolEnvironment.exec` + `BackgroundTaskRegistry` (`runWithYield`), 30k-char middle truncation. |
-| `Read`                                                                                      | **Implemented** | Line-numbered file reads (`offset`/`limit`) via `VirtualToolEnvironment.readFile`.                              |
-| `Write`                                                                                     | **Implemented** | Creates/overwrites files via `VirtualToolEnvironment.writeFile`.                                                |
-| `Edit`                                                                                      | **Implemented** | Exact match / `replace_all` replacement via `VirtualToolEnvironment`.                                           |
+| `Bash`                                                                                      | **Implemented** | Runs via `HarnessToolEnvironment.exec` + `BackgroundTaskRegistry` (`runWithYield`), 30k-char middle truncation. |
+| `Read`                                                                                      | **Implemented** | Line-numbered file reads (`offset`/`limit`) via `HarnessToolEnvironment.readFile`.                              |
+| `Write`                                                                                     | **Implemented** | Creates/overwrites files via `HarnessToolEnvironment.writeFile`.                                                |
+| `Edit`                                                                                      | **Implemented** | Exact match / `replace_all` replacement via `HarnessToolEnvironment`.                                           |
 | `Glob`, `Grep`                                                                              | **Omitted**     | Captured in `tools/upstream.json`; models currently search via `Bash`.                                          |
-| `WebFetch`, `WebSearch`                                                                     | **Omitted**     | Captured in `tools/upstream.json`; not wired (Tier 1 `VirtualToolEnvironment` has no network).                  |
+| `WebFetch`, `WebSearch`                                                                     | **Omitted**     | Captured in `tools/upstream.json`; not wired (Tier 1 `HarnessToolEnvironment` has no network).                  |
 | `Agent` (subagents)                                                                         | **Omitted**     | Replaced by Cantos first-class child threads in the V1 architecture.                                            |
 | `EnterPlanMode`, `ExitPlanMode`, `Task*`, `TodoWrite`, `Monitor`, `ScheduleWakeup`, `Skill` | **Omitted**     | Captured in `tools/upstream.json` where applicable; not wired into the adapter.                                 |
 
@@ -41,7 +41,7 @@ Emulated **Claude Code** TypeScript harness adapter implementing `@cantos/core`'
 | Compaction                                       | **Not wired**       | `prompts/compact.md` (`loadCompactPrompt`) is bundled, but auto-compaction is not triggered yet.             |
 | Prompt caching                                   | **Partial**         | Static system blocks retain `cache_control: ephemeral`; dynamic message breakpoints are not managed yet.     |
 | Live token streaming                             | **Buffered**        | `adapter.ts` currently buffers per-round deltas in `queuedEvents` and yields after each HTTP round finishes. |
-| Permissions / HITL approvals                     | **Not implemented** | Tools execute immediately inside `VirtualToolEnvironment`.                                                   |
+| Permissions / HITL approvals                     | **Not implemented** | Tools execute immediately inside `HarnessToolEnvironment`.                                                   |
 | MCP client                                       | **Not implemented** | Planned via minimal loopback `cantos-mcp` in Phase 2.                                                        |
 | Local `~/.claude` memory & `CLAUDE.md` discovery | **Not implemented** | Only optional static `extraInstructions` is appended to `# Environment`.                                     |
 
