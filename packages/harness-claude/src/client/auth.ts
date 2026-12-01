@@ -49,7 +49,13 @@ interface ClaudeOauthTokenResult {
 	expiresAt: number
 }
 
-/** Starts a standalone Claude subscription OAuth PKCE login URL. */
+/**
+ * Starts a standalone Claude subscription OAuth PKCE authorization flow.
+ *
+ * Uses the manual callback redirect URI (`platform.claude.com/oauth/code/callback`)
+ * so headless and browser-based callers can complete login without binding a
+ * local port, returning `verifier` and `state` to pass to `completeClaudeSubscriptionLogin`.
+ */
 function startClaudeSubscriptionLogin(): { authorizeUrl: string; verifier: string; state: string } {
 	const pkce = generatePkce()
 	const url = new URL(OAUTH_AUTHORIZE_URL)
@@ -66,7 +72,14 @@ function startClaudeSubscriptionLogin(): { authorizeUrl: string; verifier: strin
 	return { authorizeUrl: url.toString(), verifier: pkce.verifier, state: pkce.state }
 }
 
-/** Exchanges an authorization code from Claude's OAuth callback for access/refresh tokens. */
+/**
+ * Exchanges a Claude OAuth authorization code for access and refresh tokens.
+ *
+ * Strips any trailing `#state` fragment from pasted callback codes so manual
+ * copy-paste flows do not fail token exchange with `invalid_grant`.
+ *
+ * @throws {Error} When the OAuth token endpoint returns a non-2xx status.
+ */
 async function completeClaudeSubscriptionLogin(opts: {
 	code: string
 	verifier: string
@@ -121,7 +134,13 @@ async function refreshClaudeOauthToken(refreshToken: string, doFetch: typeof fet
 	}
 }
 
-/** Resolves a per-turn ProviderAccountCredential (API key or OAuth with auto-refresh) into Claude wire auth. */
+/**
+ * Resolves a per-turn `ProviderAccountCredential` into Claude wire auth headers.
+ *
+ * Proactively refreshes expiring OAuth tokens (within 5 minutes of expiry) and
+ * invokes `onTokenRefresh` so callers persist rotated tokens; also injects the
+ * `oauth-2025-04-20` beta flag required by Anthropic's subscription endpoint.
+ */
 async function resolveClaudeCredential(
 	credential: ProviderAccountCredential,
 	fetchImpl: typeof fetch = fetch

@@ -50,7 +50,13 @@ function extractFirstUserText(messages: readonly ClaudeMessageLike[]): string {
 	return textBlock?.text ?? ""
 }
 
-/** Computes the 3-hex-char fingerprint from UTF-16 code units at indices [4, 7, 20] of the first user text block. */
+/**
+ * Computes the 3-hex-char prompt fingerprint embedded in the billing header.
+ *
+ * Samples UTF-16 code units at indices `[4, 7, 20]` of the first user text
+ * block (defaulting to `"0"` when shorter) and hashes them with the Claude Code
+ * version to match the server-verified `cc_version=<ver>.<fp>` format.
+ */
 function computeFingerprint(messages: readonly ClaudeMessageLike[], version: string): string {
 	const text = extractFirstUserText(messages)
 	const units = [4, 7, 20].map((idx) => (idx < text.length ? (text.codePointAt(idx) ?? 48) : 48))
@@ -66,7 +72,13 @@ function computeDeviceId(identity: SubscriptionIdentity, sessionId: string): str
 	return sha256Hex(`omp-claude-device-id-v1:${install}`)
 }
 
-/** Builds the Claude Code subscription metadata.user_id payload. */
+/**
+ * Builds the `metadata.user_id` JSON string for Claude Code requests.
+ *
+ * Derives a deterministic `device_id` from `installId` (and `accountUuid` when
+ * present) so Anthropic can correlate session continuity and prompt-cache
+ * affinity across multi-round turns.
+ */
 function buildSubscriptionMetadata(identity: SubscriptionIdentity, sessionId: string): { user_id: string } {
 	if (identity.userId !== undefined && identity.userId.length > 0) {
 		return { user_id: identity.userId }
@@ -81,7 +93,13 @@ function buildSubscriptionMetadata(identity: SubscriptionIdentity, sessionId: st
 	return { user_id: JSON.stringify(payload) }
 }
 
-/** Canonical JSON serializer matching Claude Code's subscription wire (`type`, `text`, then remaining keys). */
+/**
+ * Serializes a JSON value with `type` and `text` keys hoisted first.
+ *
+ * The `cch` XXH64 checksum is computed over the exact serialized wire string,
+ * so key order must match Claude Code's serializer or subscription validation
+ * will compute a different hash.
+ */
 function canonicalStringify(value: unknown): string {
 	if (Array.isArray(value)) {
 		return `[${value.map((item) => canonicalStringify(item)).join(",")}]`
@@ -157,7 +175,13 @@ function patchCchChecksum(serialized: string): string {
 	return `${serialized.slice(0, patchStart)}${checksum}${serialized.slice(patchStart + 5)}`
 }
 
-/** Prepares and encodes a MessagesRequest body for the Claude Code subscription wire with cch checksum. */
+/**
+ * Encodes a Messages API payload for the Claude Code subscription wire.
+ *
+ * Prepends the `x-anthropic-billing-header` and Claude identity system blocks,
+ * serializes canonically, and patches the 5-hex-char `cch=` XXH64 checksum so
+ * Anthropic's subscription endpoint accepts OAuth-authenticated requests.
+ */
 function encodeSubscriptionWireBody(
 	request: Record<string, unknown>,
 	messages: readonly ClaudeMessageLike[],
@@ -186,7 +210,12 @@ function encodeSubscriptionWireBody(
 	return patchCchChecksum(canonicalStringify(payload))
 }
 
-/** Appends random ASCII whitespace padding before gzipping subscription wire bodies (matching Claude Code). */
+/**
+ * Appends 1–257 bytes of random ASCII whitespace before gzip compression.
+ *
+ * Matches Claude Code's BREACH-style length-obfuscation padding on compressed
+ * subscription payloads without altering JSON semantics.
+ */
 function padForGzip(body: string): Uint8Array {
 	const rand = randomBytes(2 + GZIP_PADDING_LENGTHS)
 	const length = ((rand[0] ?? 0) | ((rand[1] ?? 0) << 8)) % GZIP_PADDING_LENGTHS

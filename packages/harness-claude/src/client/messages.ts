@@ -117,7 +117,15 @@ function buildRequestBody(options: SendClaudeMessageOptions): {
 	return { body: JSON.stringify(payload), extraHeaders: {} }
 }
 
-/** Sends a streaming Messages API request and decodes SSE events into content blocks and usage. */
+/**
+ * Sends a streaming Messages API request and decodes SSE events into blocks.
+ *
+ * Applies subscription wire encoding (`cch` checksum + random whitespace gzip
+ * padding above 4 KiB) when authenticated via OAuth so requests match Claude
+ * Code's wire format and avoid subscription-endpoint rejections.
+ *
+ * @throws {Error} When the response has no readable body or retries are exhausted.
+ */
 async function streamClaudeMessage(options: SendClaudeMessageOptions): Promise<ClaudeMessageResult> {
 	const { body, extraHeaders } = buildRequestBody(options)
 	const response = await fetchWithRetry({

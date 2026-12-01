@@ -20,7 +20,12 @@ const ClaudeToolDefinitionSchema = z.object({
 
 const cache: { upstreamTools?: ClaudeToolDefinition[] } = {}
 
-/** Loads all pinned upstream Claude Code tool definitions. */
+/**
+ * Loads all pinned upstream Claude Code tool definitions from `tools/upstream.json`.
+ *
+ * Validates against `ClaudeToolDefinitionSchema` once and caches the result so
+ * malformed upstream extractions fail fast on startup rather than mid-turn.
+ */
 function loadUpstreamToolDefinitions(): ClaudeToolDefinition[] {
 	cache.upstreamTools ??= z
 		.array(ClaudeToolDefinitionSchema)
@@ -28,7 +33,12 @@ function loadUpstreamToolDefinitions(): ClaudeToolDefinition[] {
 	return cache.upstreamTools
 }
 
-/** Selects the default direct native Claude Code tool definitions (`Bash`, `Read`, `Edit`, `Write`). */
+/**
+ * Selects the configured subset of native Claude Code tool definitions.
+ *
+ * Preserves the exact upstream catalog order and returns shallow clones so
+ * schema-level conformance tests and prompt caches see stable tool ordering.
+ */
 function getNativeClaudeTools(names: readonly string[] = DEFAULT_NATIVE_TOOLS): ClaudeToolDefinition[] {
 	const wanted = new Set(names)
 	const selected: ClaudeToolDefinition[] = []
@@ -195,7 +205,13 @@ function dispatchClaudeTool(
 	return Promise.resolve({ output: `Error: unsupported Claude tool ${call.name}`, isError: true })
 }
 
-/** Executes a native Claude Code tool call against HarnessToolEnvironment. */
+/**
+ * Executes a native Claude Code tool call against `HarnessToolEnvironment`.
+ *
+ * Catches all execution errors and returns them as `{ output, isError: true }`
+ * so a failed shell command or missing file feeds back to the model instead of
+ * aborting the entire response stream.
+ */
 async function executeClaudeTool(
 	call: { name: string; input: Record<string, unknown> },
 	env: HarnessToolEnvironment,

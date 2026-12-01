@@ -1,7 +1,7 @@
 import type { ClaudeContentBlock, ClaudeMessage } from "#/client/messages.ts"
 import { z } from "zod"
 
-import type { ConversationItem } from "@cantos/core"
+import type { ConversationItem, ConversationItemProvider } from "@cantos/core"
 
 const JsonRecordSchema = z.record(z.string(), z.unknown())
 
@@ -54,7 +54,14 @@ function appendHistoryItem(messages: ClaudeMessage[], item: ConversationItem): v
 	}
 }
 
-/** Converts unified Responses-API ConversationItem[] (including Codex items) into alternating Claude Messages. */
+/**
+ * Converts unified `ConversationItem[]` history into alternating Claude Messages.
+ *
+ * Merges consecutive same-role blocks to satisfy Anthropic's strict role
+ * alternation requirement, and forwards thinking blocks only when they carry
+ * a Claude-issued cryptographic `signature` so cross-provider turns (e.g. from
+ * Codex) are not rejected by the Messages API.
+ */
 function historyToClaudeMessages(history: readonly ConversationItem[]): ClaudeMessage[] {
 	const messages: ClaudeMessage[] = []
 	for (const item of history) {
@@ -63,4 +70,30 @@ function historyToClaudeMessages(history: readonly ConversationItem[]): ClaudeMe
 	return messages
 }
 
-export { historyToClaudeMessages }
+function makeTextItem(id: string, text: string, provider: ConversationItemProvider): ConversationItem {
+	return {
+		id,
+		type: "message",
+		role: "assistant",
+		content: [{ type: "output_text", text }],
+		provider,
+		created_at: Date.now()
+	}
+}
+
+function makeReasoningItem(
+	id: string,
+	summary: string,
+	opts: { provider: ConversationItemProvider; signature?: string }
+): ConversationItem {
+	return {
+		id,
+		type: "reasoning",
+		summary,
+		signature: opts.signature,
+		provider: opts.provider,
+		created_at: Date.now()
+	}
+}
+
+export { historyToClaudeMessages, makeReasoningItem, makeTextItem }
