@@ -2,7 +2,7 @@ import type { CantosStore } from "#/database/store.ts"
 import { Hono } from "hono"
 import { z } from "zod"
 
-import { ConversationItem, CreateConversationRequest, ModelId } from "@cantos/core"
+import { ConversationCreateRequest, ConversationItem, ModelId } from "@cantos/core"
 
 const UpdateConversation = z.object({
 	title: z.string().min(1).max(200).optional(),
@@ -25,7 +25,7 @@ function createConversationsRoutes(store: CantosStore): Hono {
 
 	router.post("/", async (ctx) => {
 		const rawBody: unknown = await ctx.req.json().catch(() => ({}))
-		const parsed = CreateConversationRequest.safeParse(rawBody)
+		const parsed = ConversationCreateRequest.safeParse(rawBody)
 		if (!parsed.success) {
 			return ctx.json({ error: parsed.error.message }, 400)
 		}
