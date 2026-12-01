@@ -10,7 +10,13 @@ interface PkcePair {
 	state: string
 }
 
-/** Generates a cryptographically random PKCE S256 verifier, challenge, and state. */
+/**
+ * Generates a cryptographically random PKCE S256 verifier, challenge, and state.
+ *
+ * Both Claude and ChatGPT subscription OAuth flows are public clients without a
+ * static client secret, so PKCE S256 is required to bind the authorization code
+ * exchange to the login session that initiated it.
+ */
 function generatePkce(): PkcePair {
 	const verifier = randomBytes(32).toString("base64url")
 	const challenge = createHash("sha256").update(verifier).digest("base64url")
@@ -18,7 +24,13 @@ function generatePkce(): PkcePair {
 	return { verifier, challenge, state }
 }
 
-/** Deduplicates concurrent async operations (such as OAuth token refreshes) per key. */
+/**
+ * Deduplicates concurrent async operations by key so only one runs at a time.
+ *
+ * Used to serialize OAuth token refreshes per account: provider refresh tokens
+ * are often single-use/rotating, so two parallel turns refreshing the same
+ * account simultaneously would invalidate each other and force re-login.
+ */
 class SingleFlight<TValue> {
 	readonly #inFlight = new Map<string, Promise<TValue>>()
 
@@ -35,7 +47,13 @@ class SingleFlight<TValue> {
 	}
 }
 
-/** Writes a secret JSON credential file atomically with 0o600 permissions on POSIX. */
+/**
+ * Atomically writes a JSON file with `0o600` POSIX permissions.
+ *
+ * Writes to a sibling temp file, locks down permissions, then renames into
+ * place so a crash mid-write never corrupts stored credentials and tokens are
+ * never briefly world-readable on disk.
+ */
 async function writePrivateJsonFile(filePath: string, value: unknown): Promise<void> {
 	const dir = dirname(filePath)
 	await mkdir(dir, { recursive: true })
@@ -51,7 +69,12 @@ async function writePrivateJsonFile(filePath: string, value: unknown): Promise<v
 	}
 }
 
-/** Reads and parses a JSON file, returning undefined if the file does not exist. */
+/**
+ * Reads and parses a JSON file, returning `undefined` when the file does not exist.
+ *
+ * Treats `ENOENT` as an uninitialized state rather than an error so callers can
+ * check optional credential/cache files without racy `existsSync` pre-checks.
+ */
 async function readJsonFile(filePath: string): Promise<unknown> {
 	try {
 		const raw = await readFile(filePath, "utf8")
@@ -200,7 +223,16 @@ function createCallbackDeferred(): {
 	}
 }
 
-/** Starts a localhost OAuth callback listener trying preferred ports before falling back to an ephemeral port. */
+/**
+ * Starts a `127.0.0.1` OAuth callback listener, trying preferred ports before
+ * falling back to an OS-assigned ephemeral port.
+ *
+ * Provider OAuth clients (such as OpenAI's Codex CLI client) allowlist specific
+ * localhost ports (`1455`, `1457`), so trying them in order avoids redirect URI
+ * mismatches while still working if one port is already busy.
+ *
+ * @param preferredPorts - Ordered ports to try before falling back to port `0`.
+ */
 async function startLoopbackCallbackServer(
 	callbackPath: string,
 	preferredPorts: readonly number[] = [0]

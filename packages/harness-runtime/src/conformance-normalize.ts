@@ -44,7 +44,12 @@ function decodeBodyBytes(raw: Uint8Array, contentEncoding: string | undefined): 
 	return Buffer.from(raw).toString("utf8")
 }
 
-/** Decodes a possibly gzip/zstd-compressed JSON request body into a plain object. */
+/**
+ * Decodes a plain, gzip, or zstd-compressed JSON request body into a record.
+ *
+ * Conformance proxies intercept raw wire bytes from upstream CLIs (e.g. Codex
+ * sends zstd); decompressing here lets golden fixtures store readable JSON.
+ */
 function decodeJsonRequestBody(
 	body: string | Uint8Array | null | undefined,
 	contentEncoding?: string
@@ -129,7 +134,13 @@ function normalizeHeaders(
 	return Object.fromEntries(entries.toSorted(([left], [right]) => left.localeCompare(right)))
 }
 
-/** Normalizes headers and volatile fields (auth tokens, cwd, UUIDs, dates) on a captured HTTP request. */
+/**
+ * Normalizes headers and volatile fields on a captured HTTP request.
+ *
+ * Strips transport-noise headers, redacts credentials, and replaces ephemeral
+ * values (cwd, UUIDs, dates) with stable placeholders so golden conformance
+ * fixtures remain deterministic across machines and safe to commit.
+ */
 function normalizeCapturedRequest(req: CapturedHttpRequest, opts: NormalizeRequestOptions = {}): CapturedHttpRequest {
 	return {
 		round: req.round,

@@ -61,7 +61,13 @@ async function raceWithYield(
 	}
 }
 
-/** Tracks backgrounded shell commands and one-shot timers over HarnessToolEnvironment. */
+/**
+ * Tracks backgrounded shell commands and one-shot timers over `HarnessToolEnvironment`.
+ *
+ * Emulated harnesses cannot hand off child processes to an external CLI daemon,
+ * so this registry holds running task state, captures output, and queues
+ * completion notifications in-process per adapter instance.
+ */
 class BackgroundTaskRegistry {
 	readonly #tasks = new Map<string, BackgroundTaskInfo>()
 	readonly #timers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -110,6 +116,17 @@ class BackgroundTaskRegistry {
 		return { completed: false, taskId: id }
 	}
 
+	/**
+	 * Runs a shell command in `env` and either returns its result inline or yields
+	 * early with a `taskId` while the command continues in the background.
+	 *
+	 * Both Claude's `Bash` (`run_in_background`) and Codex's `exec_command`
+	 * (`yield_time_ms`) need long-running commands (e.g. dev servers, slow builds)
+	 * to hand control back to the model instead of blocking the entire turn.
+	 *
+	 * @param opts.yieldAfterMs - Max time to wait before returning `{ completed: false, taskId }`.
+	 * @param opts.forceBackground - Immediately background the command without waiting.
+	 */
 	runWithYield(
 		env: HarnessToolEnvironment,
 		command: string,

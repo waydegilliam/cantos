@@ -15,7 +15,13 @@ const DEFAULT_RETRY_POLICY: RetryPolicy = {
 	maxDelayMs: 15_000
 }
 
-/** Structured HTTP error surfaced when a provider rejects a request. */
+/**
+ * Structured HTTP error surfaced when a provider rejects a request.
+ *
+ * Carries the raw status code, response body, and parsed `retryAfterMs` so
+ * harness adapters can trigger auth refreshes on 401 or format actionable
+ * provider errors without re-parsing `Error.message`.
+ */
 class HarnessHttpError extends Error {
 	readonly status: number
 	readonly body: string
@@ -50,6 +56,13 @@ function parseRetryAfterHeader(retryAfter: string | null): number | undefined {
 	return Number.isFinite(timestamp) ? Math.max(0, timestamp - Date.now()) : undefined
 }
 
+/**
+ * Parses provider retry-delay headers into milliseconds.
+ *
+ * Prefers Anthropic's `retry-after-ms` header over standard `retry-after`
+ * (delta-seconds or HTTP-date) so backoff respects sub-second rate-limit hints
+ * instead of hammering the upstream API or oversleeping.
+ */
 function parseRetryAfterMs(headers: Headers): number | undefined {
 	const msValue = parseNonNegativeNumber(headers.get("retry-after-ms"))
 	return msValue === undefined ? parseRetryAfterHeader(headers.get("retry-after")) : Math.round(msValue)
@@ -130,7 +143,15 @@ async function handleFailedResponse(
 	await sleepWithAbort(retryAfterMs ?? backoffMs, ctx.signal)
 }
 
-/** Sends an HTTP request with retry/backoff for transient provider status codes. */
+/**
+ * Sends an HTTP request with retry and backoff for transient provider failures.
+ *
+ * Upstream inference APIs routinely return 429, 529 (overloaded), or 5xx during
+ * streaming sessions; retrying here with `x-should-retry` and `Retry-After`
+ * handling prevents mid-turn aborts while respecting explicit server opt-outs.
+ *
+ * @throws {HarnessHttpError} When retries are exhausted or the status is non-retryable.
+ */
 async function fetchWithRetry(options: FetchWithRetryOptions): Promise<Response> {
 	const policy: RetryPolicy = { ...DEFAULT_RETRY_POLICY, ...options.retry }
 	const doFetch = options.fetchImpl ?? fetch
@@ -149,13 +170,23 @@ async function fetchWithRetry(options: FetchWithRetryOptions): Promise<Response>
 	}
 }
 
-/** Compresses a UTF-8 request body with gzip at the specified level. */
+/**
+ * Compresses a UTF-8 request body with gzip at the specified level.
+ *
+ * Large multi-turn payloads can exceed upstream size limits or stall on slow
+ * links; level 2 balances compression ratio with low CPU overhead.
+ */
 function compressGzip(input: string | Uint8Array, level = 2): Uint8Array {
 	const bytes = typeof input === "string" ? Buffer.from(input, "utf8") : input
 	return new Uint8Array(gzipSync(bytes, { level }))
 }
 
-/** Compresses a UTF-8 request body with zstd (Node 26 built-in). */
+/**
+ * Compresses a UTF-8 request body with zstd using Node's built-in codec.
+ *
+ * Matches the `Content-Encoding: zstd` wire format expected by the Codex
+ * ChatGPT backend for Responses API requests.
+ */
 function compressZstd(input: string | Uint8Array): Uint8Array {
 	const bytes = typeof input === "string" ? Buffer.from(input, "utf8") : input
 	return new Uint8Array(zstdCompressSync(bytes))
