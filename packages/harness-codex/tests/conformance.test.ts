@@ -254,16 +254,20 @@ describe("Codex upstream request conformance", () => {
 		expect(applyPatch?.format?.syntax).toBe("lark")
 	})
 
-	it.skipIf(!LIVE_UPSTREAM)("matches live installed codex CLI capture against golden-requests.json", async () => {
-		const { captureCodexUpstreamRequests } =
-			await import("../../harness-runtime/scripts/capture-upstream-requests.ts")
-		const golden = JSON.parse(
-			readFileSync(join(PKG_ROOT, "upstream/golden-requests.json"), "utf8")
-		) as GoldenFixture
-		const live = await captureCodexUpstreamRequests()
-		expect(live.cliVersion).toBe(golden.cliVersion)
-		expect(live.requests.length).toBe(golden.requests.length)
-		expect(live.requests[0]?.path).toBe(golden.requests[0]?.path)
-		expect(live.requests[0]?.headers.version).toBe(golden.requests[0]?.headers.version)
-	}, 30_000)
+	it.skipIf(!LIVE_UPSTREAM)(
+		"matches live installed codex CLI capture against golden-requests.json",
+		async () => {
+			const { captureCodexUpstreamRequests } =
+				await import("../../harness-runtime/scripts/capture-upstream-requests.ts")
+			const golden = JSON.parse(
+				readFileSync(join(PKG_ROOT, "upstream/golden-requests.json"), "utf8")
+			) as GoldenFixture
+			const live = await captureCodexUpstreamRequests()
+			expect(live.cliVersion).toBe(golden.cliVersion)
+			expect(live.requests.length).toBe(golden.requests.length)
+			expect(live.requests[0]?.path).toBe(golden.requests[0]?.path)
+			expect(live.requests[0]?.headers.version).toBe(golden.requests[0]?.headers.version)
+		},
+		30_000
+	)
 })
