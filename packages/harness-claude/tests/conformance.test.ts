@@ -71,10 +71,7 @@ function resolveFetchUrl(input: Parameters<typeof fetch>[0]): URL {
 	return new URL(input.url)
 }
 
-async function runScriptedClaudeTurn(opts: {
-	credential: RunResponseContext["credential"]
-	cwd?: string
-}): Promise<{
+async function runScriptedClaudeTurn(opts: { credential: RunResponseContext["credential"]; cwd?: string }): Promise<{
 	captured: CapturedHttpRequest[]
 	rawBodies: (string | Uint8Array | null | undefined)[]
 	rawHeaders: Record<string, string>[]
@@ -279,16 +276,20 @@ describe("Claude upstream request conformance", () => {
 		})
 	})
 
-	it.skipIf(!LIVE_UPSTREAM)("matches live installed claude CLI capture against golden-requests.json", async () => {
-		const { captureClaudeUpstreamRequests } =
-			await import("../../harness-runtime/scripts/capture-upstream-requests.ts")
-		const golden = JSON.parse(
-			readFileSync(join(PKG_ROOT, "upstream/golden-requests.json"), "utf8")
-		) as GoldenFixture
-		const live = await captureClaudeUpstreamRequests()
-		expect(live.cliVersion).toBe(golden.cliVersion)
-		expect(live.requests.length).toBe(golden.requests.length)
-		expect(live.requests[0]?.path).toBe(golden.requests[0]?.path)
-		expect(live.requests[0]?.headers["anthropic-beta"]).toBe(golden.requests[0]?.headers["anthropic-beta"])
-	}, 30_000)
+	it.skipIf(!LIVE_UPSTREAM)(
+		"matches live installed claude CLI capture against golden-requests.json",
+		async () => {
+			const { captureClaudeUpstreamRequests } =
+				await import("../../harness-runtime/scripts/capture-upstream-requests.ts")
+			const golden = JSON.parse(
+				readFileSync(join(PKG_ROOT, "upstream/golden-requests.json"), "utf8")
+			) as GoldenFixture
+			const live = await captureClaudeUpstreamRequests()
+			expect(live.cliVersion).toBe(golden.cliVersion)
+			expect(live.requests.length).toBe(golden.requests.length)
+			expect(live.requests[0]?.path).toBe(golden.requests[0]?.path)
+			expect(live.requests[0]?.headers["anthropic-beta"]).toBe(golden.requests[0]?.headers["anthropic-beta"])
+		},
+		30_000
+	)
 })
