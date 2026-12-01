@@ -106,7 +106,12 @@ function avalanche(initial: bigint): bigint {
 	return u64(h64 ^ (h64 >> 32n))
 }
 
-/** Pure-TypeScript XXH64 hash matching xxHash64 reference specification. */
+/**
+ * Computes an unsigned 64-bit XXH64 hash matching the xxHash64 specification.
+ *
+ * Implemented in pure TypeScript with `BigInt` so `harness-claude` can compute
+ * the subscription wire `cch` checksum with zero native addon dependencies.
+ */
 function xxh64(data: Uint8Array, seed = 0n): bigint {
 	const { h64, pos } = data.length >= 32 ? processStripes(data, seed) : { h64: u64(seed + PRIME64_5), pos: 0 }
 	const withLength = u64(h64 + BigInt(data.length))

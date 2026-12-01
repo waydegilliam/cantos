@@ -6,7 +6,7 @@ import {
 	type ClaudeToolUseBlock,
 	streamClaudeMessage
 } from "#/client/messages.ts"
-import { historyToClaudeMessages } from "#/history.ts"
+import { historyToClaudeMessages, makeReasoningItem, makeTextItem } from "#/history.ts"
 import { buildClaudeSystemBlocks } from "#/prompts.ts"
 import { executeClaudeTool, getNativeClaudeTools } from "#/tools/registry.ts"
 import { randomUUID } from "node:crypto"
@@ -49,32 +49,6 @@ function addUsage(total: ResponseUsage, next: ResponseUsage): void {
 	}
 	if (next.cached_tokens !== undefined) {
 		total.cached_tokens = (total.cached_tokens ?? 0) + next.cached_tokens
-	}
-}
-
-function makeTextItem(id: string, text: string, provider: ConversationItemProvider): ConversationItem {
-	return {
-		id,
-		type: "message",
-		role: "assistant",
-		content: [{ type: "output_text", text }],
-		provider,
-		created_at: Date.now()
-	}
-}
-
-function makeReasoningItem(
-	id: string,
-	summary: string,
-	opts: { provider: ConversationItemProvider; signature?: string }
-): ConversationItem {
-	return {
-		id,
-		type: "reasoning",
-		summary,
-		signature: opts.signature,
-		provider: opts.provider,
-		created_at: Date.now()
 	}
 }
 
@@ -278,7 +252,13 @@ async function* streamClaudeResponse(
 	}
 }
 
-/** Creates a HarnessAdapter emulating Claude Code over unified Responses-API items and events. */
+/**
+ * Creates a `HarnessAdapter` emulating Claude Code over Responses-API events.
+ *
+ * Bridges Cantos's provider-agnostic `ConversationItem` stream to Anthropic's
+ * Messages API (both API-key and subscription OAuth modes), executing native
+ * tool rounds against `HarnessRunContext.virtualEnv` until completion or cap.
+ */
 function createClaudeHarnessAdapter(options: ClaudeHarnessAdapterOptions = {}): HarnessAdapter {
 	const deps = {
 		defaultModel: options.defaultModel ?? DEFAULT_CLAUDE_MODEL,
