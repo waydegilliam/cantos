@@ -1,4 +1,4 @@
-import type { Provider, ProviderAuthType } from "@cantos/core"
+import type { Provider, ProviderAccount, ProviderAuthType } from "@cantos/core"
 
 import type { OauthStartResult } from "@/api"
 
@@ -171,4 +171,41 @@ function AuthActionPanel(props: {
 	return <p className="text-xs text-amber-300">Waiting for browser OAuth callback on localhost…</p>
 }
 
-export { AuthActionPanel, ModeToggleBar }
+function AccountRow({ account, onDelete }: { account: ProviderAccount; onDelete: () => void }) {
+	return (
+		<div className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-2 text-xs">
+			<div className="flex items-center gap-2">
+				<span className="rounded bg-zinc-800 px-1.5 py-0.5 font-medium text-zinc-200 uppercase">
+					{account.type}
+				</span>
+				<span className="rounded bg-zinc-800/60 px-1.5 py-0.5 text-zinc-400">{account.auth_type}</span>
+				<span className="text-zinc-100">{account.label}</span>
+			</div>
+			<button type="button" onClick={onDelete} className="text-zinc-500 hover:text-red-400">
+				Remove
+			</button>
+		</div>
+	)
+}
+
+function AccountsList({
+	accounts,
+	onDelete
+}: {
+	accounts: readonly ProviderAccount[]
+	onDelete: (id: string) => void
+}) {
+	return (
+		<div className="space-y-2">
+			{accounts.length === 0 ? (
+				<p className="text-xs text-zinc-500">No accounts connected yet. Add one below.</p>
+			) : (
+				accounts.map((account) => (
+					<AccountRow key={account.id} account={account} onDelete={() => onDelete(account.id)} />
+				))
+			)}
+		</div>
+	)
+}
+
+export { AccountsList, AuthActionPanel, ModeToggleBar }
