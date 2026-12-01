@@ -10,7 +10,7 @@ import {
 } from "#/index.ts"
 import { describe, expect, it } from "vitest"
 
-import type { VirtualToolEnvironment } from "@cantos/core"
+import type { HarnessToolEnvironment } from "@cantos/core"
 
 function streamFromChunks(chunks: readonly string[]): ReadableStream<Uint8Array> {
 	const encoder = new TextEncoder()
@@ -101,7 +101,7 @@ describe("OAuth PKCE, SingleFlight & BackgroundTaskRegistry", () => {
 
 	it("backgrounds slow commands after yieldAfterMs and records notifications", async () => {
 		const registry = new BackgroundTaskRegistry()
-		const env: VirtualToolEnvironment = {
+		const env: HarnessToolEnvironment = {
 			rootDir: "/tmp",
 			async exec(command) {
 				await new Promise<void>((resolve) => {

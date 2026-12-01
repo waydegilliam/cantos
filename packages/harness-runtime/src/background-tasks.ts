@@ -1,4 +1,4 @@
-import type { VirtualExecResult, VirtualToolEnvironment } from "@cantos/core"
+import type { HarnessToolEnvironment, HarnessToolExecResult } from "@cantos/core"
 
 /** Status snapshot of a background command or scheduled timer. */
 interface BackgroundTaskInfo {
@@ -23,10 +23,10 @@ interface BackgroundNotification {
 interface StartCommandResult {
 	completed: boolean
 	taskId: string
-	result?: VirtualExecResult
+	result?: HarnessToolExecResult
 }
 
-/** Tracks backgrounded shell commands and one-shot timers over VirtualToolEnvironment. */
+/** Tracks backgrounded shell commands and one-shot timers over HarnessToolEnvironment. */
 class BackgroundTaskRegistry {
 	readonly #tasks = new Map<string, BackgroundTaskInfo>()
 	readonly #timers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -34,7 +34,7 @@ class BackgroundTaskRegistry {
 	#nextId = 1
 
 	async runWithYield(
-		env: VirtualToolEnvironment,
+		env: HarnessToolEnvironment,
 		command: string,
 		opts: { cwd?: string; timeoutMs?: number; yieldAfterMs?: number; forceBackground?: boolean } = {}
 	): Promise<StartCommandResult> {
