@@ -2,6 +2,7 @@ import type { ClaudeToolDefinition } from "#/client/messages.ts"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { z } from "zod"
 
 import type { HarnessToolEnvironment } from "@cantos/core"
 import type { BackgroundTaskRegistry } from "@cantos/harness-runtime"
@@ -10,23 +11,28 @@ const UPSTREAM_TOOLS_PATH = fileURLToPath(new URL("../../tools/upstream.json", i
 const DEFAULT_NATIVE_TOOLS = ["Bash", "Read", "Edit", "Write"] as const
 const MAX_OUTPUT_CHARS = 30_000
 
-let cachedUpstreamTools: ClaudeToolDefinition[] | undefined
+const ClaudeToolDefinitionSchema = z.object({
+	name: z.string(),
+	description: z.string(),
+	input_schema: z.record(z.string(), z.unknown()),
+	defer_loading: z.boolean().optional()
+})
+
+const cache: { upstreamTools?: ClaudeToolDefinition[] } = {}
 
 /** Loads all pinned upstream Claude Code tool definitions. */
 function loadUpstreamToolDefinitions(): ClaudeToolDefinition[] {
-	if (cachedUpstreamTools === undefined) {
-		const raw = readFileSync(UPSTREAM_TOOLS_PATH, "utf8")
-		cachedUpstreamTools = JSON.parse(raw) as ClaudeToolDefinition[]
-	}
-	return cachedUpstreamTools
+	cache.upstreamTools ??= z
+		.array(ClaudeToolDefinitionSchema)
+		.parse(JSON.parse(readFileSync(UPSTREAM_TOOLS_PATH, "utf8")))
+	return cache.upstreamTools
 }
 
 /** Selects the default direct native Claude Code tool definitions (`Bash`, `Read`, `Edit`, `Write`). */
 function getNativeClaudeTools(names: readonly string[] = DEFAULT_NATIVE_TOOLS): ClaudeToolDefinition[] {
-	const all = loadUpstreamToolDefinitions()
 	const wanted = new Set(names)
 	const selected: ClaudeToolDefinition[] = []
-	for (const tool of all) {
+	for (const tool of loadUpstreamToolDefinitions()) {
 		if (wanted.has(tool.name)) {
 			selected.push({ ...tool })
 		}
@@ -52,6 +58,16 @@ function resolvePath(env: HarnessToolEnvironment, rawPath: string): string {
 	return resolve(env.rootDir, rawPath)
 }
 
+function formatBashResult(result: { stdout: string; stderr: string; exitCode: number }): ClaudeToolExecResult {
+	const combined = [result.stdout, result.stderr.length > 0 ? `[stderr]\n${result.stderr}` : ""]
+		.filter((part) => part.length > 0)
+		.join("\n")
+	if (result.exitCode !== 0) {
+		return { output: truncateMiddle(`Exit code ${result.exitCode}\n${combined}`), isError: true }
+	}
+	return { output: truncateMiddle(combined.length > 0 ? combined : "(no output)"), isError: false }
+}
+
 async function runBash(
 	input: Record<string, unknown>,
 	env: HarnessToolEnvironment,
@@ -69,25 +85,9 @@ async function runBash(
 		yieldAfterMs: forceBackground ? undefined : timeoutMs
 	})
 	if (!started.completed || started.result === undefined) {
-		return {
-			output: `Command moved to background as task ${started.taskId}.`,
-			isError: false
-		}
+		return { output: `Command moved to background as task ${started.taskId}.`, isError: false }
 	}
-	const { stdout, stderr, exitCode } = started.result
-	const combined = [stdout, stderr.length > 0 ? `[stderr]\n${stderr}` : ""]
-		.filter((part) => part.length > 0)
-		.join("\n")
-	if (exitCode !== 0) {
-		return {
-			output: truncateMiddle(`Exit code ${exitCode}\n${combined}`),
-			isError: true
-		}
-	}
-	return {
-		output: truncateMiddle(combined.length > 0 ? combined : "(no output)"),
-		isError: false
-	}
+	return formatBashResult(started.result)
 }
 
 async function runRead(input: Record<string, unknown>, env: HarnessToolEnvironment): Promise<ClaudeToolExecResult> {
@@ -99,8 +99,10 @@ async function runRead(input: Record<string, unknown>, env: HarnessToolEnvironme
 	const lines = content.split("\n")
 	const offset = typeof input.offset === "number" && input.offset >= 1 ? Math.floor(input.offset) : 1
 	const limit = typeof input.limit === "number" && input.limit >= 1 ? Math.floor(input.limit) : 2000
-	const slice = lines.slice(offset - 1, offset - 1 + limit)
-	const numbered = slice.map((line, idx) => `${String(offset + idx).padStart(6, " ")}\t${line}`).join("\n")
+	const numbered = lines
+		.slice(offset - 1, offset - 1 + limit)
+		.map((line, idx) => `${String(offset + idx).padStart(6, " ")}\t${line}`)
+		.join("\n")
 	return { output: truncateMiddle(numbered), isError: false }
 }
 
@@ -115,58 +117,95 @@ async function runWrite(input: Record<string, unknown>, env: HarnessToolEnvironm
 	return { output: `File created successfully at: ${resolved}`, isError: false }
 }
 
-async function runEdit(input: Record<string, unknown>, env: HarnessToolEnvironment): Promise<ClaudeToolExecResult> {
-	const filePath = typeof input.file_path === "string" ? input.file_path : ""
-	const oldString = typeof input.old_string === "string" ? input.old_string : undefined
-	const newString = typeof input.new_string === "string" ? input.new_string : undefined
-	if (filePath.length === 0 || oldString === undefined || newString === undefined) {
-		return { output: "Error: Edit requires file_path, old_string, and new_string", isError: true }
+function applyStringEdit(
+	original: string,
+	resolved: string,
+	opts: { oldString: string; newString: string; replaceAll: boolean }
+): { updated?: string; error?: string } {
+	if (!original.includes(opts.oldString)) {
+		return { error: `Error: old_string not found in ${resolved}` }
 	}
-	const resolved = resolvePath(env, filePath)
-	const original = await env.readFile(resolved)
-	if (!original.includes(oldString)) {
-		return { output: `Error: old_string not found in ${resolved}`, isError: true }
-	}
-	const replaceAll = input.replace_all === true
-	if (!replaceAll) {
-		const first = original.indexOf(oldString)
-		const second = original.indexOf(oldString, first + oldString.length)
-		if (second !== -1) {
+	if (!opts.replaceAll) {
+		const first = original.indexOf(opts.oldString)
+		if (original.includes(opts.oldString, first + opts.oldString.length)) {
 			return {
-				output: `Error: old_string matches multiple locations in ${resolved}; pass replace_all: true or provide more context`,
-				isError: true
+				error: `Error: old_string matches multiple locations in ${resolved}; pass replace_all: true or provide more context`
 			}
 		}
 	}
-	const updated = replaceAll ? original.split(oldString).join(newString) : original.replace(oldString, newString)
-	await env.writeFile(resolved, updated)
+	const updated = opts.replaceAll
+		? original.split(opts.oldString).join(opts.newString)
+		: original.replace(opts.oldString, opts.newString)
+	return { updated }
+}
+
+function parseEditInput(input: Record<string, unknown>):
+	| {
+			filePath: string
+			oldString: string
+			newString: string
+			replaceAll: boolean
+	  }
+	| undefined {
+	if (typeof input.file_path !== "string" || input.file_path.length === 0) {
+		return undefined
+	}
+	if (typeof input.old_string !== "string" || typeof input.new_string !== "string") {
+		return undefined
+	}
+	return {
+		filePath: input.file_path,
+		oldString: input.old_string,
+		newString: input.new_string,
+		replaceAll: input.replace_all === true
+	}
+}
+
+async function runEdit(input: Record<string, unknown>, env: HarnessToolEnvironment): Promise<ClaudeToolExecResult> {
+	const parsed = parseEditInput(input)
+	if (parsed === undefined) {
+		return { output: "Error: Edit requires file_path, old_string, and new_string", isError: true }
+	}
+	const resolved = resolvePath(env, parsed.filePath)
+	const edit = applyStringEdit(await env.readFile(resolved), resolved, parsed)
+	if (edit.updated === undefined) {
+		return { output: edit.error ?? `Error updating ${resolved}`, isError: true }
+	}
+	await env.writeFile(resolved, edit.updated)
 	return { output: `The file ${resolved} has been updated successfully.`, isError: false }
+}
+
+function dispatchClaudeTool(
+	call: { name: string; input: Record<string, unknown> },
+	env: HarnessToolEnvironment,
+	tasks: BackgroundTaskRegistry
+): Promise<ClaudeToolExecResult> {
+	if (call.name === "Bash") {
+		return runBash(call.input, env, tasks)
+	}
+	if (call.name === "Read") {
+		return runRead(call.input, env)
+	}
+	if (call.name === "Write") {
+		return runWrite(call.input, env)
+	}
+	if (call.name === "Edit") {
+		return runEdit(call.input, env)
+	}
+	return Promise.resolve({ output: `Error: unsupported Claude tool ${call.name}`, isError: true })
 }
 
 /** Executes a native Claude Code tool call against HarnessToolEnvironment. */
 async function executeClaudeTool(
-	name: string,
-	input: Record<string, unknown>,
+	call: { name: string; input: Record<string, unknown> },
 	env: HarnessToolEnvironment,
 	tasks: BackgroundTaskRegistry
 ): Promise<ClaudeToolExecResult> {
 	try {
-		if (name === "Bash") {
-			return await runBash(input, env, tasks)
-		}
-		if (name === "Read") {
-			return await runRead(input, env)
-		}
-		if (name === "Write") {
-			return await runWrite(input, env)
-		}
-		if (name === "Edit") {
-			return await runEdit(input, env)
-		}
-		return { output: `Error: unsupported Claude tool ${name}`, isError: true }
+		return await dispatchClaudeTool(call, env, tasks)
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error)
-		return { output: `Error executing ${name}: ${message}`, isError: true }
+		return { output: `Error executing ${call.name}: ${message}`, isError: true }
 	}
 }
 

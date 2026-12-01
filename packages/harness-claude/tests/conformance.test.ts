@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { gunzipSync } from "node:zlib"
 import { describe, expect, it } from "vitest"
+import { z } from "zod"
 
 import type { HarnessRunContext, HarnessToolEnvironment } from "@cantos/core"
 import {
@@ -16,12 +17,34 @@ import {
 const PKG_ROOT = dirname(import.meta.dirname)
 const LIVE_UPSTREAM = process.env.CANTOS_LIVE_UPSTREAM === "1"
 
-interface GoldenFixture {
-	harness: "claude"
-	cliVersion: string
-	model: string
-	prompt: string
-	requests: CapturedHttpRequest[]
+const GoldenFixtureSchema = z.object({
+	harness: z.literal("claude"),
+	cliVersion: z.string(),
+	model: z.string(),
+	prompt: z.string(),
+	requests: z.array(
+		z.object({
+			round: z.number(),
+			method: z.string(),
+			path: z.string(),
+			headers: z.record(z.string(), z.string()),
+			body: z.record(z.string(), z.unknown())
+		})
+	)
+})
+
+const DifferencesSchema = z.record(z.string(), z.string())
+
+const WirePayloadSchema = z.object({
+	system: z.array(z.object({ type: z.string(), text: z.string() })),
+	metadata: z.object({ user_id: z.string() })
+})
+
+function extractRawBody(body: RequestInit["body"]): string | Uint8Array | undefined {
+	if (typeof body === "string" || body instanceof Uint8Array) {
+		return body
+	}
+	return undefined
 }
 
 function sseResponse(events: readonly { event: string; data: unknown }[]): Response {
@@ -98,7 +121,7 @@ async function runScriptedClaudeTurn(opts: { credential: HarnessRunContext["cred
 		round += 1
 		const url = resolveFetchUrl(input)
 		const headers = headersToRecord(init?.headers)
-		const rawBody = init?.body as string | Uint8Array | null | undefined
+		const rawBody = extractRawBody(init?.body)
 		rawBodies.push(rawBody)
 		rawHeaders.push(headers)
 
@@ -218,12 +241,12 @@ async function runScriptedClaudeTurn(opts: { credential: HarnessRunContext["cred
 
 describe("Claude upstream request conformance", () => {
 	it("matches golden upstream CLI requests within documented differences.json", async () => {
-		const golden = JSON.parse(
-			readFileSync(join(PKG_ROOT, "upstream/golden-requests.json"), "utf8")
-		) as GoldenFixture
-		const allowedDifferences = JSON.parse(
-			readFileSync(join(PKG_ROOT, "upstream/differences.json"), "utf8")
-		) as Record<string, string>
+		const golden = GoldenFixtureSchema.parse(
+			JSON.parse(readFileSync(join(PKG_ROOT, "upstream/golden-requests.json"), "utf8"))
+		)
+		const allowedDifferences = DifferencesSchema.parse(
+			JSON.parse(readFileSync(join(PKG_ROOT, "upstream/differences.json"), "utf8"))
+		)
 
 		const { captured } = await runScriptedClaudeTurn({
 			credential: { type: "api_key", apiKey: "sk-ant-conformance-dummy" }
@@ -249,8 +272,10 @@ describe("Claude upstream request conformance", () => {
 		expect(rawHeaders[0]?.["content-encoding"]).toBe("gzip")
 
 		const [rawFirst] = rawBodies
-		expect(rawFirst).toBeInstanceOf(Uint8Array)
-		const gunzipped = gunzipSync(rawFirst as Uint8Array).toString("utf8")
+		if (!(rawFirst instanceof Uint8Array)) {
+			throw new TypeError("Expected gzipped Uint8Array body")
+		}
+		const gunzipped = gunzipSync(rawFirst).toString("utf8")
 		// Trailing ASCII whitespace padding from padForGzip
 		expect(gunzipped).toMatch(/[ \t]+$/u)
 
@@ -264,10 +289,7 @@ describe("Claude upstream request conformance", () => {
 			.padStart(5, "0")
 		expect(cchHash).toBe(expectedCch)
 
-		const parsed = JSON.parse(trimmed) as {
-			system: { type: string; text: string }[]
-			metadata: { user_id: string }
-		}
+		const parsed = WirePayloadSchema.parse(JSON.parse(trimmed))
 		expect(parsed.system[0]?.text).toContain(`x-anthropic-billing-header: cc_version=${CLAUDE_CODE_VERSION}.`)
 		expect(parsed.system[1]?.text).toBe(CLAUDE_IDENTITY)
 		expect(JSON.parse(parsed.metadata.user_id)).toMatchObject({
@@ -281,9 +303,9 @@ describe("Claude upstream request conformance", () => {
 		async () => {
 			const { captureClaudeUpstreamRequests } =
 				await import("../../harness-runtime/scripts/capture-upstream-requests.ts")
-			const golden = JSON.parse(
-				readFileSync(join(PKG_ROOT, "upstream/golden-requests.json"), "utf8")
-			) as GoldenFixture
+			const golden = GoldenFixtureSchema.parse(
+				JSON.parse(readFileSync(join(PKG_ROOT, "upstream/golden-requests.json"), "utf8"))
+			)
 			const live = await captureClaudeUpstreamRequests()
 			expect(live.cliVersion).toBe(golden.cliVersion)
 			expect(live.requests.length).toBe(golden.requests.length)

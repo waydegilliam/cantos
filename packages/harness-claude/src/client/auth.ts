@@ -1,4 +1,5 @@
 import { CLAUDE_CODE_VERSION, type SubscriptionIdentity } from "#/client/subscription-wire.ts"
+import { z } from "zod"
 
 import type { ProviderAccountCredential } from "@cantos/core"
 import { generatePkce } from "@cantos/harness-runtime"
@@ -13,7 +14,6 @@ const CLAUDE_BETA_FEATURES = [
 	"effort-2025-11-24"
 ].join(",")
 const CLAUDE_USER_AGENT = `claude-cli/${CLAUDE_CODE_VERSION} (external, sdk-cli)`
-
 const OAUTH_AUTHORIZE_URL = "https://claude.com/cai/oauth/authorize"
 const OAUTH_TOKEN_URL = "https://platform.claude.com/v1/oauth/token"
 const OAUTH_CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
@@ -28,6 +28,12 @@ const OAUTH_SCOPES = [
 	"user:plugins"
 ]
 const REFRESH_MARGIN_MS = 5 * 60 * 1000
+
+const ClaudeTokenResponse = z.object({
+	access_token: z.string(),
+	refresh_token: z.string().optional(),
+	expires_in: z.number().optional()
+})
 
 /** Resolved Claude request authentication and target endpoint. */
 interface ResolvedClaudeAuth {
@@ -47,14 +53,16 @@ interface ClaudeOauthTokenResult {
 function startClaudeSubscriptionLogin(): { authorizeUrl: string; verifier: string; state: string } {
 	const pkce = generatePkce()
 	const url = new URL(OAUTH_AUTHORIZE_URL)
-	url.searchParams.set("code", "true")
-	url.searchParams.set("client_id", OAUTH_CLIENT_ID)
-	url.searchParams.set("response_type", "code")
-	url.searchParams.set("redirect_uri", OAUTH_MANUAL_REDIRECT_URI)
-	url.searchParams.set("scope", OAUTH_SCOPES.join(" "))
-	url.searchParams.set("code_challenge", pkce.challenge)
-	url.searchParams.set("code_challenge_method", "S256")
-	url.searchParams.set("state", pkce.state)
+	url.search = new URLSearchParams({
+		code: "true",
+		client_id: OAUTH_CLIENT_ID,
+		response_type: "code",
+		redirect_uri: OAUTH_MANUAL_REDIRECT_URI,
+		scope: OAUTH_SCOPES.join(" "),
+		code_challenge: pkce.challenge,
+		code_challenge_method: "S256",
+		state: pkce.state
+	}).toString()
 	return { authorizeUrl: url.toString(), verifier: pkce.verifier, state: pkce.state }
 }
 
@@ -83,11 +91,7 @@ async function completeClaudeSubscriptionLogin(opts: {
 		const detail = await response.text().catch(() => "")
 		throw new Error(`Claude OAuth exchange failed (${response.status}): ${detail}`)
 	}
-	const parsed = (await response.json()) as {
-		access_token: string
-		refresh_token?: string
-		expires_in?: number
-	}
+	const parsed = ClaudeTokenResponse.parse(await response.json())
 	return {
 		accessToken: parsed.access_token,
 		refreshToken: parsed.refresh_token,
@@ -109,11 +113,7 @@ async function refreshClaudeOauthToken(refreshToken: string, doFetch: typeof fet
 		const detail = await response.text().catch(() => "")
 		throw new Error(`Claude OAuth token refresh failed (${response.status}): ${detail}`)
 	}
-	const parsed = (await response.json()) as {
-		access_token: string
-		refresh_token?: string
-		expires_in?: number
-	}
+	const parsed = ClaudeTokenResponse.parse(await response.json())
 	return {
 		accessToken: parsed.access_token,
 		refreshToken: parsed.refresh_token ?? refreshToken,
@@ -165,9 +165,7 @@ async function resolveClaudeCredential(
 			"user-agent": CLAUDE_USER_AGENT,
 			"x-app": "cli"
 		},
-		identity: {
-			accountUuid: credential.providerAccountId
-		}
+		identity: { accountUuid: credential.providerAccountId }
 	}
 }
 

@@ -22,81 +22,95 @@ function readU32LE(data: Uint8Array, offset: number): bigint {
 }
 
 function readU64LE(data: Uint8Array, offset: number): bigint {
-	const lo = readU32LE(data, offset)
-	const hi = readU32LE(data, offset + 4)
-	return lo | (hi << 32n)
+	return readU32LE(data, offset) | (readU32LE(data, offset + 4) << 32n)
 }
 
 function round(acc: bigint, input: bigint): bigint {
-	let next = u64(acc + u64(input * PRIME64_2))
-	next = rotl64(next, 31n)
+	const next = rotl64(u64(acc + u64(input * PRIME64_2)), 31n)
 	return u64(next * PRIME64_1)
 }
 
 function mergeRound(acc: bigint, val: bigint): bigint {
-	const folded = round(0n, val)
-	let next = u64(acc ^ folded)
-	next = u64(next * PRIME64_1)
+	const next = u64(u64(acc ^ round(0n, val)) * PRIME64_1)
 	return u64(next + PRIME64_4)
+}
+
+function foldLanes(lanes: readonly [bigint, bigint, bigint, bigint]): bigint {
+	let h64 = u64(rotl64(lanes[0], 1n) + rotl64(lanes[1], 7n) + rotl64(lanes[2], 12n) + rotl64(lanes[3], 18n))
+	for (const lane of lanes) {
+		h64 = mergeRound(h64, lane)
+	}
+	return h64
+}
+
+function processStripes(data: Uint8Array, seed: bigint): { h64: bigint; pos: number } {
+	const limit = data.length - 32
+	const lanes: [bigint, bigint, bigint, bigint] = [
+		u64(seed + PRIME64_1 + PRIME64_2),
+		u64(seed + PRIME64_2),
+		u64(seed),
+		u64(seed - PRIME64_1)
+	]
+	let pos = 0
+	while (pos <= limit) {
+		lanes[0] = round(lanes[0], readU64LE(data, pos))
+		lanes[1] = round(lanes[1], readU64LE(data, pos + 8))
+		lanes[2] = round(lanes[2], readU64LE(data, pos + 16))
+		lanes[3] = round(lanes[3], readU64LE(data, pos + 24))
+		pos += 32
+	}
+	return { h64: foldLanes(lanes), pos }
+}
+
+function mixU64Tail(h64: bigint, value: bigint): bigint {
+	const xored = u64(h64 ^ round(0n, value))
+	return u64(rotl64(xored, 27n) * PRIME64_1 + PRIME64_4)
+}
+
+function mixU32Tail(h64: bigint, value: bigint): bigint {
+	const xored = u64(h64 ^ u64(value * PRIME64_1))
+	return u64(rotl64(xored, 23n) * PRIME64_2 + PRIME64_3)
+}
+
+function mixByteTail(h64: bigint, byte: number): bigint {
+	const xored = u64(h64 ^ u64(BigInt(byte) * PRIME64_5))
+	return u64(rotl64(xored, 11n) * PRIME64_1)
+}
+
+function processWordTail(data: Uint8Array, startPos: number, initial: bigint): { h64: bigint; pos: number } {
+	let pos = startPos
+	let h64 = initial
+	while (pos + 8 <= data.length) {
+		h64 = mixU64Tail(h64, readU64LE(data, pos))
+		pos += 8
+	}
+	if (pos + 4 <= data.length) {
+		h64 = mixU32Tail(h64, readU32LE(data, pos))
+		pos += 4
+	}
+	return { h64, pos }
+}
+
+function processTail(data: Uint8Array, startPos: number, initial: bigint): bigint {
+	let { h64, pos } = processWordTail(data, startPos, initial)
+	while (pos < data.length) {
+		h64 = mixByteTail(h64, data[pos] ?? 0)
+		pos += 1
+	}
+	return h64
+}
+
+function avalanche(initial: bigint): bigint {
+	let h64 = u64(u64(initial ^ (initial >> 33n)) * PRIME64_2)
+	h64 = u64(u64(h64 ^ (h64 >> 29n)) * PRIME64_3)
+	return u64(h64 ^ (h64 >> 32n))
 }
 
 /** Pure-TypeScript XXH64 hash matching xxHash64 reference specification. */
 function xxh64(data: Uint8Array, seed = 0n): bigint {
-	const len = data.length
-	let pos = 0
-	let h64 = 0n
-
-	if (len >= 32) {
-		const limit = len - 32
-		let v1 = u64(seed + PRIME64_1 + PRIME64_2)
-		let v2 = u64(seed + PRIME64_2)
-		let v3 = u64(seed)
-		let v4 = u64(seed - PRIME64_1)
-
-		while (pos <= limit) {
-			v1 = round(v1, readU64LE(data, pos))
-			v2 = round(v2, readU64LE(data, pos + 8))
-			v3 = round(v3, readU64LE(data, pos + 16))
-			v4 = round(v4, readU64LE(data, pos + 24))
-			pos += 32
-		}
-
-		h64 = u64(rotl64(v1, 1n) + rotl64(v2, 7n) + rotl64(v3, 12n) + rotl64(v4, 18n))
-		h64 = mergeRound(h64, v1)
-		h64 = mergeRound(h64, v2)
-		h64 = mergeRound(h64, v3)
-		h64 = mergeRound(h64, v4)
-	} else {
-		h64 = u64(seed + PRIME64_5)
-	}
-
-	h64 = u64(h64 + BigInt(len))
-
-	while (pos + 8 <= len) {
-		const k1 = round(0n, readU64LE(data, pos))
-		h64 = u64(h64 ^ k1)
-		h64 = u64(rotl64(h64, 27n) * PRIME64_1 + PRIME64_4)
-		pos += 8
-	}
-
-	if (pos + 4 <= len) {
-		h64 = u64(h64 ^ u64(readU32LE(data, pos) * PRIME64_1))
-		h64 = u64(rotl64(h64, 23n) * PRIME64_2 + PRIME64_3)
-		pos += 4
-	}
-
-	while (pos < len) {
-		h64 = u64(h64 ^ u64(BigInt(data[pos] ?? 0) * PRIME64_5))
-		h64 = u64(rotl64(h64, 11n) * PRIME64_1)
-		pos += 1
-	}
-
-	h64 = u64(h64 ^ (h64 >> 33n))
-	h64 = u64(h64 * PRIME64_2)
-	h64 = u64(h64 ^ (h64 >> 29n))
-	h64 = u64(h64 * PRIME64_3)
-	h64 = u64(h64 ^ (h64 >> 32n))
-	return h64
+	const { h64, pos } = data.length >= 32 ? processStripes(data, seed) : { h64: u64(seed + PRIME64_5), pos: 0 }
+	const withLength = u64(h64 + BigInt(data.length))
+	return avalanche(processTail(data, pos, withLength))
 }
 
 export { xxh64 }
