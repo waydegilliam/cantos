@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { zstdDecompressSync } from "node:zlib"
 import { describe, expect, it } from "vitest"
+import { z } from "zod"
 
 import type { HarnessRunContext, HarnessToolEnvironment } from "@cantos/core"
 import {
@@ -16,12 +17,42 @@ import {
 const PKG_ROOT = dirname(import.meta.dirname)
 const LIVE_UPSTREAM = process.env.CANTOS_LIVE_UPSTREAM === "1"
 
-interface GoldenFixture {
-	harness: "codex"
-	cliVersion: string
-	model: string
-	prompt: string
-	requests: CapturedHttpRequest[]
+const GoldenFixtureSchema = z.object({
+	harness: z.literal("codex"),
+	cliVersion: z.string(),
+	model: z.string(),
+	prompt: z.string(),
+	requests: z.array(
+		z.object({
+			round: z.number(),
+			method: z.string(),
+			path: z.string(),
+			headers: z.record(z.string(), z.string()),
+			body: z.record(z.string(), z.unknown())
+		})
+	)
+})
+
+const DifferencesSchema = z.record(z.string(), z.string())
+
+const DecodedCodexBodySchema = z.object({
+	model: z.string(),
+	prompt_cache_key: z.string(),
+	include: z.array(z.string()),
+	tools: z.array(
+		z.object({
+			type: z.string(),
+			name: z.string(),
+			format: z.object({ syntax: z.string() }).optional()
+		})
+	)
+})
+
+function extractRawBody(body: RequestInit["body"]): string | Uint8Array | undefined {
+	if (typeof body === "string" || body instanceof Uint8Array) {
+		return body
+	}
+	return undefined
 }
 
 function sseResponse(events: readonly unknown[], headers: Record<string, string> = {}): Response {
@@ -105,7 +136,7 @@ async function runScriptedCodexTurn(opts: {
 		const urlStr = resolveFetchUrlString(input)
 		const url = new URL(urlStr)
 		const headers = headersToRecord(init?.headers)
-		const rawBody = init?.body as string | Uint8Array | null | undefined
+		const rawBody = extractRawBody(init?.body)
 		rawUrls.push(urlStr)
 		rawBodies.push(rawBody)
 		rawHeaders.push(headers)
@@ -205,12 +236,12 @@ async function runScriptedCodexTurn(opts: {
 
 describe("Codex upstream request conformance", () => {
 	it("matches golden upstream CLI requests within documented differences.json", async () => {
-		const golden = JSON.parse(
-			readFileSync(join(PKG_ROOT, "upstream/golden-requests.json"), "utf8")
-		) as GoldenFixture
-		const allowedDifferences = JSON.parse(
-			readFileSync(join(PKG_ROOT, "upstream/differences.json"), "utf8")
-		) as Record<string, string>
+		const golden = GoldenFixtureSchema.parse(
+			JSON.parse(readFileSync(join(PKG_ROOT, "upstream/golden-requests.json"), "utf8"))
+		)
+		const allowedDifferences = DifferencesSchema.parse(
+			JSON.parse(readFileSync(join(PKG_ROOT, "upstream/differences.json"), "utf8"))
+		)
 
 		const { captured } = await runScriptedCodexTurn({
 			credential: { type: "api_key", apiKey: "sk-conformance-dummy" }
@@ -239,13 +270,10 @@ describe("Codex upstream request conformance", () => {
 		expect(rawHeaders[1]?.[TURN_STATE_HEADER]).toBe("ts_conformance_1")
 
 		const [rawFirst] = rawBodies
-		expect(rawFirst).toBeInstanceOf(Uint8Array)
-		const decoded = JSON.parse(zstdDecompressSync(rawFirst as Uint8Array).toString("utf8")) as {
-			model: string
-			prompt_cache_key: string
-			include: string[]
-			tools: { type: string; name: string; format?: { syntax: string } }[]
+		if (!(rawFirst instanceof Uint8Array)) {
+			throw new TypeError("Expected zstd Uint8Array body")
 		}
+		const decoded = DecodedCodexBodySchema.parse(JSON.parse(zstdDecompressSync(rawFirst).toString("utf8")))
 		expect(decoded.model).toBe("gpt-6.2-sol")
 		expect(decoded.prompt_cache_key).toBe("550e8400-e29b-41d4-a716-446655440000")
 		expect(decoded.include).toEqual(["reasoning.encrypted_content"])
@@ -259,9 +287,9 @@ describe("Codex upstream request conformance", () => {
 		async () => {
 			const { captureCodexUpstreamRequests } =
 				await import("../../harness-runtime/scripts/capture-upstream-requests.ts")
-			const golden = JSON.parse(
-				readFileSync(join(PKG_ROOT, "upstream/golden-requests.json"), "utf8")
-			) as GoldenFixture
+			const golden = GoldenFixtureSchema.parse(
+				JSON.parse(readFileSync(join(PKG_ROOT, "upstream/golden-requests.json"), "utf8"))
+			)
 			const live = await captureCodexUpstreamRequests()
 			expect(live.cliVersion).toBe(golden.cliVersion)
 			expect(live.requests.length).toBe(golden.requests.length)

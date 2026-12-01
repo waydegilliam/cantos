@@ -1,3 +1,5 @@
+import { z } from "zod"
+
 import type { ProviderAccountCredential } from "@cantos/core"
 import { generatePkce, startLoopbackCallbackServer } from "@cantos/harness-runtime"
 
@@ -9,6 +11,18 @@ const CALLBACK_PORTS = [1455, 1457] as const
 const REFRESH_MARGIN_MS = 5 * 60 * 1000
 const CHATGPT_BASE_URL = "https://chatgpt.com/backend-api/codex"
 const OPENAI_API_BASE_URL = "https://api.openai.com/v1"
+
+const JwtClaimsSchema = z.looseObject({
+	email: z.string().optional(),
+	"https://api.openai.com/auth": z.object({ chatgpt_account_id: z.string().optional() }).optional()
+})
+
+const TokenResponseSchema = z.object({
+	access_token: z.string(),
+	refresh_token: z.string().optional(),
+	id_token: z.string().optional(),
+	expires_in: z.number().optional()
+})
 
 /** Resolved Codex authentication, headers, and endpoint base URL. */
 interface ResolvedCodexAuth {
@@ -27,32 +41,48 @@ interface CodexOauthTokenResult {
 	email?: string
 }
 
-function decodeJwtPayload(jwt: string | undefined): Record<string, unknown> | undefined {
-	if (jwt === undefined) {
-		return undefined
-	}
-	const parts = jwt.split(".")
-	if (parts.length < 2 || parts[1] === undefined) {
-		return undefined
+function extractJwtClaims(jwt: string | undefined): { providerAccountId?: string; email?: string } {
+	const segment = jwt?.split(".")[1]
+	if (segment === undefined) {
+		return {}
 	}
 	try {
-		return JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as Record<string, unknown>
+		const parsed = JwtClaimsSchema.safeParse(JSON.parse(Buffer.from(segment, "base64url").toString("utf8")))
+		if (!parsed.success) {
+			return {}
+		}
+		const accountId = parsed.data["https://api.openai.com/auth"]?.chatgpt_account_id
+		return {
+			providerAccountId: accountId !== undefined && accountId.length > 0 ? accountId : undefined,
+			email: parsed.data.email
+		}
 	} catch {
-		return undefined
+		return {}
 	}
 }
 
-function extractJwtClaims(jwt: string | undefined): { providerAccountId?: string; email?: string } {
-	const payload = decodeJwtPayload(jwt)
-	if (payload === undefined) {
-		return {}
+async function exchangeOauthToken(
+	params: URLSearchParams,
+	doFetch: typeof fetch,
+	fallbackRefreshToken?: string
+): Promise<CodexOauthTokenResult> {
+	const response = await doFetch(`${AUTH_ISSUER}/oauth/token`, {
+		method: "POST",
+		headers: { "content-type": "application/x-www-form-urlencoded" },
+		body: params.toString()
+	})
+	if (!response.ok) {
+		const detail = await response.text().catch(() => "")
+		throw new Error(`ChatGPT OAuth token request failed (${response.status}): ${detail}`)
 	}
-	const authClaim = payload["https://api.openai.com/auth"] as Record<string, unknown> | undefined
-	const accountId = authClaim?.chatgpt_account_id
-	const { email } = payload
+	const parsed = TokenResponseSchema.parse(await response.json())
+	const claims = extractJwtClaims(parsed.id_token ?? parsed.access_token)
 	return {
-		providerAccountId: typeof accountId === "string" && accountId.length > 0 ? accountId : undefined,
-		email: typeof email === "string" && email.length > 0 ? email : undefined
+		accessToken: parsed.access_token,
+		refreshToken: parsed.refresh_token ?? fallbackRefreshToken,
+		expiresAt: Date.now() + (parsed.expires_in ?? 3600) * 1000,
+		providerAccountId: claims.providerAccountId,
+		email: claims.email
 	}
 }
 
@@ -65,15 +95,17 @@ async function startChatGptLogin(opts: { fetchImpl?: typeof fetch } = {}): Promi
 	const pkce = generatePkce()
 	const server = await startLoopbackCallbackServer(CALLBACK_PATH, CALLBACK_PORTS)
 	const url = new URL(`${AUTH_ISSUER}/oauth/authorize`)
-	url.searchParams.set("response_type", "code")
-	url.searchParams.set("client_id", OAUTH_CLIENT_ID)
-	url.searchParams.set("redirect_uri", server.redirectUri)
-	url.searchParams.set("scope", OAUTH_SCOPE)
-	url.searchParams.set("code_challenge", pkce.challenge)
-	url.searchParams.set("code_challenge_method", "S256")
-	url.searchParams.set("state", pkce.state)
-	url.searchParams.set("id_token_add_organizations", "true")
-	url.searchParams.set("codex_cli_simplified_flow", "true")
+	url.search = new URLSearchParams({
+		response_type: "code",
+		client_id: OAUTH_CLIENT_ID,
+		redirect_uri: server.redirectUri,
+		scope: OAUTH_SCOPE,
+		code_challenge: pkce.challenge,
+		code_challenge_method: "S256",
+		state: pkce.state,
+		id_token_add_organizations: "true",
+		codex_cli_simplified_flow: "true"
+	}).toString()
 
 	const doFetch = opts.fetchImpl ?? fetch
 	return {
@@ -84,81 +116,36 @@ async function startChatGptLogin(opts: { fetchImpl?: typeof fetch } = {}): Promi
 			if (callback.state !== pkce.state) {
 				throw new Error("ChatGPT OAuth state mismatch")
 			}
-			const body = new URLSearchParams({
-				grant_type: "authorization_code",
-				code: callback.code,
-				redirect_uri: server.redirectUri,
-				client_id: OAUTH_CLIENT_ID,
-				code_verifier: pkce.verifier
-			})
-			const response = await doFetch(`${AUTH_ISSUER}/oauth/token`, {
-				method: "POST",
-				headers: { "content-type": "application/x-www-form-urlencoded" },
-				body: body.toString()
-			})
-			if (!response.ok) {
-				const detail = await response.text().catch(() => "")
-				throw new Error(`ChatGPT OAuth token exchange failed (${response.status}): ${detail}`)
-			}
-			const parsed = (await response.json()) as {
-				access_token: string
-				refresh_token?: string
-				id_token?: string
-				expires_in?: number
-			}
-			const claims = extractJwtClaims(parsed.id_token ?? parsed.access_token)
-			return {
-				accessToken: parsed.access_token,
-				refreshToken: parsed.refresh_token,
-				expiresAt: Date.now() + (parsed.expires_in ?? 3600) * 1000,
-				providerAccountId: claims.providerAccountId,
-				email: claims.email
-			}
+			return exchangeOauthToken(
+				new URLSearchParams({
+					grant_type: "authorization_code",
+					code: callback.code,
+					redirect_uri: server.redirectUri,
+					client_id: OAUTH_CLIENT_ID,
+					code_verifier: pkce.verifier
+				}),
+				doFetch
+			)
 		}
 	}
 }
 
-async function refreshChatGptToken(refreshToken: string, doFetch: typeof fetch): Promise<CodexOauthTokenResult> {
-	const body = new URLSearchParams({
-		grant_type: "refresh_token",
-		refresh_token: refreshToken,
-		client_id: OAUTH_CLIENT_ID
-	})
-	const response = await doFetch(`${AUTH_ISSUER}/oauth/token`, {
-		method: "POST",
-		headers: { "content-type": "application/x-www-form-urlencoded" },
-		body: body.toString()
-	})
-	if (!response.ok) {
-		const detail = await response.text().catch(() => "")
-		throw new Error(`ChatGPT OAuth refresh failed (${response.status}): ${detail}`)
-	}
-	const parsed = (await response.json()) as {
-		access_token: string
-		refresh_token?: string
-		id_token?: string
-		expires_in?: number
-	}
-	const claims = extractJwtClaims(parsed.id_token ?? parsed.access_token)
-	return {
-		accessToken: parsed.access_token,
-		refreshToken: parsed.refresh_token ?? refreshToken,
-		expiresAt: Date.now() + (parsed.expires_in ?? 3600) * 1000,
-		providerAccountId: claims.providerAccountId,
-		email: claims.email
-	}
+function refreshChatGptToken(refreshToken: string, doFetch: typeof fetch): Promise<CodexOauthTokenResult> {
+	return exchangeOauthToken(
+		new URLSearchParams({
+			grant_type: "refresh_token",
+			refresh_token: refreshToken,
+			client_id: OAUTH_CLIENT_ID
+		}),
+		doFetch,
+		refreshToken
+	)
 }
 
-/** Resolves a per-turn ProviderAccountCredential (API key or OAuth with auto-refresh) into Codex wire auth. */
-async function resolveCodexCredential(
-	credential: ProviderAccountCredential,
-	fetchImpl: typeof fetch = fetch
+async function resolveOauthCredential(
+	credential: Extract<ProviderAccountCredential, { type: "oauth" }>,
+	fetchImpl: typeof fetch
 ): Promise<ResolvedCodexAuth> {
-	if (credential.type === "api_key") {
-		const baseUrl = (credential.baseUrl ?? OPENAI_API_BASE_URL).replace(/\/$/u, "")
-		return { mode: "api-key", baseUrl, bearer: credential.apiKey }
-	}
-
 	let { accessToken, providerAccountId } = credential
 	const expiresAt = credential.expiresAt ?? Number.POSITIVE_INFINITY
 	if (expiresAt <= Date.now() + REFRESH_MARGIN_MS && credential.refreshToken !== undefined) {
@@ -172,13 +159,24 @@ async function resolveCodexCredential(
 			providerAccountId
 		})
 	}
-
 	return {
 		mode: "chatgpt",
 		baseUrl: CHATGPT_BASE_URL,
 		bearer: accessToken,
 		accountId: providerAccountId ?? extractJwtClaims(accessToken).providerAccountId
 	}
+}
+
+/** Resolves a per-turn ProviderAccountCredential (API key or OAuth with auto-refresh) into Codex wire auth. */
+function resolveCodexCredential(
+	credential: ProviderAccountCredential,
+	fetchImpl: typeof fetch = fetch
+): Promise<ResolvedCodexAuth> {
+	if (credential.type === "api_key") {
+		const baseUrl = (credential.baseUrl ?? OPENAI_API_BASE_URL).replace(/\/$/u, "")
+		return Promise.resolve({ mode: "api-key", baseUrl, bearer: credential.apiKey })
+	}
+	return resolveOauthCredential(credential, fetchImpl)
 }
 
 export { refreshChatGptToken, resolveCodexCredential, startChatGptLogin }

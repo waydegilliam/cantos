@@ -9,6 +9,7 @@ import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
+import { z } from "zod"
 
 import { type HarnessRunContext, type HarnessToolEnvironment, ResponseStreamEvent } from "@cantos/core"
 
@@ -26,12 +27,16 @@ function sseResponse(events: readonly unknown[], headers: Record<string, string>
 	return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream", ...headers } })
 }
 
+const UpstreamManifest = z.object({
+	prompts: z.array(z.object({ file: z.string(), sha256: z.string() })),
+	unknown_model_prompt: z.object({ file: z.string(), sha256: z.string() })
+})
+
 describe("Codex upstream prompt integrity", () => {
 	it("verifies pinned SHA-256 hashes in prompts/upstream.json", () => {
-		const manifest = JSON.parse(readFileSync(join(PKG_ROOT, "prompts/upstream.json"), "utf8")) as {
-			prompts: { file: string; sha256: string }[]
-			unknown_model_prompt: { file: string; sha256: string }
-		}
+		const manifest = UpstreamManifest.parse(
+			JSON.parse(readFileSync(join(PKG_ROOT, "prompts/upstream.json"), "utf8"))
+		)
 		for (const entry of [...manifest.prompts, manifest.unknown_model_prompt]) {
 			const bytes = readFileSync(join(PKG_ROOT, "prompts", entry.file))
 			const digest = createHash("sha256").update(bytes).digest("hex")
@@ -104,8 +109,8 @@ describe("createCodexHarnessAdapter", () => {
 		const seenTurnStates: (string | undefined)[] = []
 		const mockFetch: typeof fetch = (_url, init) => {
 			calls += 1
-			const headers = (init?.headers ?? {}) as Record<string, string>
-			seenTurnStates.push(headers[TURN_STATE_HEADER])
+			const headers = new Headers(init?.headers)
+			seenTurnStates.push(headers.get(TURN_STATE_HEADER) ?? undefined)
 			if (calls === 1) {
 				const patch = [
 					"*** Begin Patch",
