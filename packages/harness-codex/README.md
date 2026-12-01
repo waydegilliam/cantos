@@ -1,7 +1,7 @@
 # `@cantos/harness-codex`
 
 Emulated **OpenAI Codex CLI** TypeScript harness adapter implementing `@cantos/core`'s `HarnessAdapter` contract over
-`VirtualToolEnvironment`.
+`HarnessToolEnvironment`.
 
 - **Pinned upstream CLI:** `codex-cli 0.169.0` (`prompts/upstream.json`, `tools/apply_patch.lark`,
   `upstream/golden-requests.json`)
@@ -23,12 +23,12 @@ Emulated **OpenAI Codex CLI** TypeScript harness adapter implementing `@cantos/c
 
 | Tool                                                           | Status                  | Notes                                                                                                                                                         |
 | -------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apply_patch`                                                  | **Implemented**         | Freeform Lark-grammar custom tool (`tools/apply_patch.lark` + `src/tools/apply-patch.ts`) supporting Add/Update/Delete/Move over `VirtualToolEnvironment`.    |
-| `exec_command`                                                 | **Implemented**         | Runs via `VirtualToolEnvironment.exec` + `BackgroundTaskRegistry` (`runWithYield`), returning `{ exit_code, output }` or `{ session_id, status: "running" }`. |
+| `apply_patch`                                                  | **Implemented**         | Freeform Lark-grammar custom tool (`tools/apply_patch.lark` + `src/tools/apply-patch.ts`) supporting Add/Update/Delete/Move over `HarnessToolEnvironment`.    |
+| `exec_command`                                                 | **Implemented**         | Runs via `HarnessToolEnvironment.exec` + `BackgroundTaskRegistry` (`runWithYield`), returning `{ exit_code, output }` or `{ session_id, status: "running" }`. |
 | `write_stdin`                                                  | **Stubbed (read-only)** | Polls buffered output from `BackgroundTaskRegistry.get(session_id)`; does **not** actually write stdin to an interactive PTY.                                 |
 | `update_plan`                                                  | **Stubbed (no-op)**     | Returns `"Plan updated"` without persisting or emitting a plan UI artifact.                                                                                   |
 | `view_image`                                                   | **Stubbed**             | Returns `"Attached image metadata for <path>"`; does **not** read or attach image bytes.                                                                      |
-| `web_search`                                                   | **Omitted**             | Not wired (Tier 1 `VirtualToolEnvironment` has no network).                                                                                                   |
+| `web_search`                                                   | **Omitted**             | Not wired (Tier 1 `HarnessToolEnvironment` has no network).                                                                                                   |
 | `multi_agent_v1` (subagents)                                   | **Omitted**             | Replaced by Cantos first-class child threads in the V1 architecture.                                                                                          |
 | `get_goal`, `create_goal`, `update_goal`, `request_user_input` | **Omitted**             | Not implemented; HITL questions planned via `DeferredRequests` in Phase 3.                                                                                    |
 
@@ -44,7 +44,7 @@ Emulated **OpenAI Codex CLI** TypeScript harness adapter implementing `@cantos/c
 | `AGENTS.md` & context delta   | **Partial**         | `captureCodexContext` / `computeCodexContextDelta` exist, but `agentsMd` is a static adapter option (no filesystem walk) and `previous` snapshot isn't persisted across turns. |
 | Cross-turn `turnState`        | **In-memory only**  | Propagated between tool rounds of a single `streamResponse` call, not persisted across turns in DB.                                                                            |
 | Live token streaming          | **Buffered**        | `adapter.ts` currently buffers per-round deltas in `queuedEvents` and yields after each HTTP round finishes.                                                                   |
-| Permissions / HITL approvals  | **Not implemented** | Tools execute immediately inside `VirtualToolEnvironment`.                                                                                                                     |
+| Permissions / HITL approvals  | **Not implemented** | Tools execute immediately inside `HarnessToolEnvironment`.                                                                                                                     |
 | MCP client                    | **Not implemented** | Planned via minimal loopback `cantos-mcp` in Phase 2.                                                                                                                          |
 
 ## Upstream Conformance Testing

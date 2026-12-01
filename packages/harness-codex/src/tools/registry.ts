@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import type { VirtualToolEnvironment } from "@cantos/core"
+import type { HarnessToolEnvironment } from "@cantos/core"
 import type { BackgroundTaskRegistry } from "@cantos/harness-runtime"
 
 const APPLY_PATCH_LARK_PATH = fileURLToPath(new URL("../../tools/apply_patch.lark", import.meta.url))
@@ -124,11 +124,11 @@ function parseJsonObject(raw: string): Record<string, unknown> {
 	}
 }
 
-/** Executes a native Codex tool call against VirtualToolEnvironment and BackgroundTaskRegistry. */
+/** Executes a native Codex tool call against HarnessToolEnvironment and BackgroundTaskRegistry. */
 async function executeCodexTool(
 	name: string,
 	rawInput: string,
-	env: VirtualToolEnvironment,
+	env: HarnessToolEnvironment,
 	tasks: BackgroundTaskRegistry
 ): Promise<CodexToolExecResult> {
 	try {
