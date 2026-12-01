@@ -4,7 +4,7 @@ import { dirname, join } from "node:path"
 import { zstdDecompressSync } from "node:zlib"
 import { describe, expect, it } from "vitest"
 
-import type { RunResponseContext, VirtualToolEnvironment } from "@cantos/core"
+import type { HarnessRunContext, HarnessToolEnvironment } from "@cantos/core"
 import {
 	assertConformance,
 	type CapturedHttpRequest,
@@ -72,7 +72,7 @@ function resolveFetchUrlString(input: Parameters<typeof fetch>[0]): string {
 }
 
 async function runScriptedCodexTurn(opts: {
-	credential: RunResponseContext["credential"]
+	credential: HarnessRunContext["credential"]
 	compressBody?: boolean
 	cwd?: string
 }): Promise<{
@@ -83,7 +83,7 @@ async function runScriptedCodexTurn(opts: {
 }> {
 	const cwd = opts.cwd ?? "/repo"
 	const files = new Map<string, string>([[`${cwd}/app.ts`, "export const x = 1\n"]])
-	const virtualEnv: VirtualToolEnvironment = {
+	const virtualEnv: HarnessToolEnvironment = {
 		rootDir: cwd,
 		exec: () => Promise.resolve({ stdout: "", stderr: "", exitCode: 0 }),
 		readFile: (path) => Promise.resolve(files.get(path) ?? ""),
@@ -172,7 +172,7 @@ async function runScriptedCodexTurn(opts: {
 		fetchImpl: mockFetch,
 		compressBody: opts.compressBody
 	})
-	const ctx: RunResponseContext = {
+	const ctx: HarnessRunContext = {
 		responseId: "resp_codex_conformance",
 		conversationId: "550e8400-e29b-41d4-a716-446655440000",
 		accountId: "acct_codex_1",

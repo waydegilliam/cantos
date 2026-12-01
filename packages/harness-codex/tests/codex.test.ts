@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
 
-import { ResponseStreamEvent, type RunResponseContext, type VirtualToolEnvironment } from "@cantos/core"
+import { type HarnessRunContext, type HarnessToolEnvironment, ResponseStreamEvent } from "@cantos/core"
 
 const PKG_ROOT = dirname(import.meta.dirname)
 
@@ -55,9 +55,9 @@ describe("Codex context diffing & apply_patch", () => {
 		expect(computeCodexContextDelta(first, { ...first, cwd: "/repo/sub" })).toContain("<cwd>/repo/sub</cwd>")
 	})
 
-	it("applies Add File and Update File hunks through VirtualToolEnvironment", async () => {
+	it("applies Add File and Update File hunks through HarnessToolEnvironment", async () => {
 		const files = new Map<string, string>([["/repo/a.txt", "line1\nline2\nline3\n"]])
-		const env: VirtualToolEnvironment = {
+		const env: HarnessToolEnvironment = {
 			rootDir: "/repo",
 			exec: () => Promise.resolve({ stdout: "", stderr: "", exitCode: 0 }),
 			readFile: (path) => Promise.resolve(files.get(path) ?? ""),
@@ -89,7 +89,7 @@ describe("Codex context diffing & apply_patch", () => {
 describe("createCodexHarnessAdapter", () => {
 	it("runs multi-round Responses SSE with apply_patch over unified history (including Claude items)", async () => {
 		const files = new Map<string, string>([["/repo/app.ts", "export const x = 1\n"]])
-		const virtualEnv: VirtualToolEnvironment = {
+		const virtualEnv: HarnessToolEnvironment = {
 			rootDir: "/repo",
 			exec: () => Promise.resolve({ stdout: "", stderr: "", exitCode: 0 }),
 			readFile: (path) => Promise.resolve(files.get(path) ?? ""),
@@ -154,7 +154,7 @@ describe("createCodexHarnessAdapter", () => {
 
 		const adapter = createCodexHarnessAdapter({ fetchImpl: mockFetch })
 		const now = Date.now()
-		const ctx: RunResponseContext = {
+		const ctx: HarnessRunContext = {
 			responseId: "resp_codex_1",
 			conversationId: "conv_1",
 			accountId: "acct_codex_1",

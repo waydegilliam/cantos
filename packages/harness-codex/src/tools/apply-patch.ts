@@ -1,6 +1,6 @@
 import { resolve } from "node:path"
 
-import type { VirtualToolEnvironment } from "@cantos/core"
+import type { HarnessToolEnvironment } from "@cantos/core"
 
 interface UpdateChunk {
 	oldLines: string[]
@@ -154,8 +154,8 @@ function applyChunksToContent(original: string, chunks: readonly UpdateChunk[], 
 	return lines.join("\n") + (hadTrailingNewline || lines.length > 0 ? "\n" : "")
 }
 
-/** Parses and applies a Codex freeform patch against VirtualToolEnvironment. */
-async function executeApplyPatch(rawPatch: string, env: VirtualToolEnvironment): Promise<string> {
+/** Parses and applies a Codex freeform patch against HarnessToolEnvironment. */
+async function executeApplyPatch(rawPatch: string, env: HarnessToolEnvironment): Promise<string> {
 	const hunks = parseApplyPatch(rawPatch)
 	const summary: string[] = []
 

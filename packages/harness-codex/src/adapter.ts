@@ -9,11 +9,11 @@ import {
 	type ConversationItem,
 	type ConversationItemProvider,
 	type HarnessAdapter,
+	type HarnessRunContext,
 	ModelId,
 	type ModelThinkingLevel,
 	type ResponseStreamEvent,
-	type ResponseUsage,
-	type RunResponseContext
+	type ResponseUsage
 } from "@cantos/core"
 import { BackgroundTaskRegistry, type RetryPolicy } from "@cantos/harness-runtime"
 
@@ -101,7 +101,7 @@ function createCodexHarnessAdapter(options: CodexHarnessAdapterOptions = {}): Ha
 	return {
 		id: "codex",
 
-		async *streamResponse(ctx: RunResponseContext): AsyncIterable<ResponseStreamEvent> {
+		async *streamResponse(ctx: HarnessRunContext): AsyncIterable<ResponseStreamEvent> {
 			const model = ModelId.parse(ctx.model ?? defaultModel)
 			const provider: ConversationItemProvider = { type: "codex", model, account_id: ctx.accountId }
 			const totalUsage: ResponseUsage = {}

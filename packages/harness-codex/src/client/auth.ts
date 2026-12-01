@@ -1,4 +1,4 @@
-import type { AccountCredential } from "@cantos/core"
+import type { ProviderAccountCredential } from "@cantos/core"
 import { generatePkce, startLoopbackCallbackServer } from "@cantos/harness-runtime"
 
 const AUTH_ISSUER = "https://auth.openai.com"
@@ -149,9 +149,9 @@ async function refreshChatGptToken(refreshToken: string, doFetch: typeof fetch):
 	}
 }
 
-/** Resolves a per-turn AccountCredential (API key or OAuth with auto-refresh) into Codex wire auth. */
+/** Resolves a per-turn ProviderAccountCredential (API key or OAuth with auto-refresh) into Codex wire auth. */
 async function resolveCodexCredential(
-	credential: AccountCredential,
+	credential: ProviderAccountCredential,
 	fetchImpl: typeof fetch = fetch
 ): Promise<ResolvedCodexAuth> {
 	if (credential.type === "api_key") {
