@@ -8,8 +8,10 @@
 		"preview": "vite preview --port 4173"
 	},
 	"dependencies": {
+		"@cantos/core": "workspace:*",
 		"react": "catalog:",
-		"react-dom": "catalog:"
+		"react-dom": "catalog:",
+		"zod": "catalog:"
 	},
 	"devDependencies": {
 		"@tailwindcss/vite": "catalog:dev",
