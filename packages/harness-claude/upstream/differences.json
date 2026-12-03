@@ -1,0 +1,23 @@
+{
+	"header:accept-encoding": "Node's native fetch (undici) negotiates accept-encoding at the transport layer rather than via explicit request headers passed to fetchImpl.",
+	"header:x-stainless-arch": "Anthropic's official Stainless JS SDK telemetry header; Cantos talks directly to the Messages API via fetchWithRetry.",
+	"header:x-stainless-lang": "Anthropic's official Stainless JS SDK telemetry header; Cantos talks directly to the Messages API via fetchWithRetry.",
+	"header:x-stainless-os": "Anthropic's official Stainless JS SDK telemetry header; Cantos talks directly to the Messages API via fetchWithRetry.",
+	"header:x-stainless-package-version": "Anthropic's official Stainless JS SDK telemetry header; Cantos talks directly to the Messages API via fetchWithRetry.",
+	"header:x-stainless-retry-count": "Anthropic's official Stainless JS SDK telemetry header; Cantos handles retries in @cantos/harness-runtime.",
+	"header:x-stainless-runtime": "Anthropic's official Stainless JS SDK telemetry header; Cantos talks directly to the Messages API via fetchWithRetry.",
+	"header:x-stainless-runtime-version": "Anthropic's official Stainless JS SDK telemetry header; Cantos talks directly to the Messages API via fetchWithRetry.",
+	"header:x-stainless-timeout": "Anthropic's official Stainless JS SDK telemetry header; Cantos manages cancellation via AbortSignal.",
+	"param:metadata": "metadata.user_id contains a per-installation SHA-256 device_id (and optional account_uuid), which differs between the isolated CLI capture dir and Cantos's session-derived device_id.",
+	"system:0": "In API-key mode, Claude Code still prepends x-anthropic-billing-header at system[0]; Cantos only prepends the billing header + cch checksum in subscription/OAuth mode (verified separately in the subscription wire test).",
+	"system:1": "Shifted by 1 because Cantos does not prepend x-anthropic-billing-header in API-key mode; block text and cache_control match upstream system[2].",
+	"system:2": "Cantos appends its compact # Environment block as system[2] rather than injecting a mid-conversation role='system' message.",
+	"tool:Bash:schema": "Upstream capture runs with --dangerously-skip-permissions (bash-first profile), which strips one shell-preference line from the Bash description; Cantos serves the standard upstream Bash schema.",
+	"tool:DeferredToolPlaceholder": "Claude Code 2.1.325 injects a DeferredToolPlaceholder marker for lazy tool loading; Cantos serves its 4 native tools eagerly.",
+	"messages:r1:count": "Claude Code injects a trailing role='system' # Environment message after the initial user turn; Cantos places # Environment in the top-level system array.",
+	"messages:r1:0": "Claude Code prepends <system-reminder> blocks for local ~/.claude file-based memory and git/PR attribution; Cantos intentionally omits local auto-memory and CLI attribution reminders.",
+	"messages:r2:count": "Shifted by 1 message because Claude Code includes the mid-conversation role='system' # Environment message at index 1.",
+	"messages:r2:0": "Claude Code prepends <system-reminder> blocks for local ~/.claude memory and git/PR attribution; Cantos sends the canonical user prompt directly.",
+	"messages:r2:1": "Index shifted by 1 due to Claude Code's role='system' # Environment message at index 1.",
+	"messages:r2:2": "Index shifted by 1 due to Claude Code's role='system' # Environment message at index 1 (and Claude Code normalizes Edit default replace_all=false)."
+}
