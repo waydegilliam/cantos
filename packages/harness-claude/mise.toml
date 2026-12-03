@@ -1,0 +1,15 @@
+[tools]
+claude = "2.1.325"
+
+[tasks.conformance]
+description = "Run offline Claude Code conformance tests"
+run = "pnpm exec vitest run --config ../../.config/vitest/vitest.config.ts --project harness-claude tests/conformance.test.ts"
+
+[tasks."conformance:live"]
+description = "Run live Claude Code conformance tests against the Mise-pinned claude CLI"
+env = { CANTOS_LIVE_UPSTREAM = "1" }
+run = "pnpm exec vitest run --config ../../.config/vitest/vitest.config.ts --project harness-claude tests/conformance.test.ts"
+
+[tasks.capture]
+description = "Re-capture upstream/golden-requests.json from the Mise-pinned claude CLI"
+run = "node scripts/capture-upstream.ts"
