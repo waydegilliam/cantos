@@ -11,7 +11,8 @@ import {
 	type CapturedHttpRequest,
 	decodeJsonRequestBody,
 	diffCapturedRequests,
-	normalizeCapturedRequest
+	normalizeCapturedRequest,
+	readMiseToolVersion
 } from "@cantos/harness-runtime"
 
 const PKG_ROOT = dirname(import.meta.dirname)
@@ -34,6 +35,7 @@ const GoldenFixtureSchema = z.object({
 })
 
 const DifferencesSchema = z.record(z.string(), z.string())
+const UpstreamManifestSchema = z.object({ version: z.string() })
 
 const WirePayloadSchema = z.object({
 	system: z.array(z.object({ type: z.string(), text: z.string() })),
@@ -298,11 +300,24 @@ describe("Claude upstream request conformance", () => {
 		})
 	})
 
+	it("keeps CLAUDE_CODE_VERSION, mise.toml, prompts/upstream.json, and golden-requests.json pinned to the same version", () => {
+		const miseVersion = readMiseToolVersion(join(PKG_ROOT, "mise.toml"), "claude")
+		const manifest = UpstreamManifestSchema.parse(
+			JSON.parse(readFileSync(join(PKG_ROOT, "prompts/upstream.json"), "utf8"))
+		)
+		const golden = GoldenFixtureSchema.parse(
+			JSON.parse(readFileSync(join(PKG_ROOT, "upstream/golden-requests.json"), "utf8"))
+		)
+
+		expect(CLAUDE_CODE_VERSION).toBe(miseVersion)
+		expect(manifest.version).toBe(miseVersion)
+		expect(golden.cliVersion).toContain(miseVersion)
+	})
+
 	it.skipIf(!LIVE_UPSTREAM)(
 		"matches live installed claude CLI capture against golden-requests.json",
 		async () => {
-			const { captureClaudeUpstreamRequests } =
-				await import("../../harness-runtime/scripts/capture-upstream-requests.ts")
+			const { captureClaudeUpstreamRequests } = await import("../scripts/capture-upstream.ts")
 			const golden = GoldenFixtureSchema.parse(
 				JSON.parse(readFileSync(join(PKG_ROOT, "upstream/golden-requests.json"), "utf8"))
 			)

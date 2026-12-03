@@ -55,12 +55,12 @@ Every wire-level divergence from real `claude` `2.1.325` is tracked in
 - Any **stale** entry in `upstream/differences.json` that no longer differs also fails `pnpm test`.
 
 ```bash
-# Offline conformance + unit tests (zero network, no CLI or credentials needed)
-pnpm exec vitest run --config .config/vitest/vitest.config.ts --project harness-claude
+# Offline conformance tests (zero network, no CLI or credentials needed)
+mise run //packages/harness-claude:conformance
 
-# Live drift check against locally installed `claude` binary (uses localhost stub + dummy key)
-CANTOS_LIVE_UPSTREAM=1 pnpm exec vitest run --config .config/vitest/vitest.config.ts --project harness-claude
+# Live drift check against the Mise-pinned `claude` binary (uses localhost stub + dummy key)
+mise run //packages/harness-claude:conformance:live
 
-# Refresh golden-requests.json after bumping the pinned claude CLI version
-node packages/harness-runtime/scripts/capture-upstream-requests.ts claude
+# Refresh golden-requests.json after bumping `claude` in packages/harness-claude/mise.toml
+mise run //packages/harness-claude:capture
 ```
