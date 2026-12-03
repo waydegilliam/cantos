@@ -252,6 +252,7 @@ async function streamCodexResponse(options: SendCodexResponseOptions): Promise<C
 export { TURN_STATE_HEADER } from "#/client/responses-stream.ts"
 export {
 	buildCodexHeaders,
+	CODEX_CLI_VERSION,
 	EXCLUDE_HEADER,
 	EXCLUDE_STREAM_FIELDS_HEADER,
 	RESPONSES_WEBSOCKETS_BETA,

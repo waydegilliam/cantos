@@ -57,12 +57,12 @@ Every wire-level divergence from real `codex-cli 0.169.0` is tracked in
 - Any **stale** entry in `upstream/differences.json` that no longer differs also fails `pnpm test`.
 
 ```bash
-# Offline conformance + unit tests (zero network, no CLI or credentials needed)
-pnpm exec vitest run --config .config/vitest/vitest.config.ts --project harness-codex
+# Offline conformance tests (zero network, no CLI or credentials needed)
+mise run //packages/harness-codex:conformance
 
-# Live drift check against locally installed `codex` binary (uses localhost stub + dummy key)
-CANTOS_LIVE_UPSTREAM=1 pnpm exec vitest run --config .config/vitest/vitest.config.ts --project harness-codex
+# Live drift check against the Mise-pinned `codex` binary (uses localhost stub + dummy key)
+mise run //packages/harness-codex:conformance:live
 
-# Refresh golden-requests.json after bumping the pinned codex CLI version
-node packages/harness-runtime/scripts/capture-upstream-requests.ts codex
+# Refresh golden-requests.json after bumping `codex` in packages/harness-codex/mise.toml
+mise run //packages/harness-codex:capture
 ```
