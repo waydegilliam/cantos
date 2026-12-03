@@ -133,6 +133,15 @@ async function bindFirstAvailablePort(server: Server, preferredPorts: readonly n
 	return tryListen(server, 0)
 }
 
+function escapeHtml(raw: string): string {
+	return raw
+		.replaceAll("&", "&amp;")
+		.replaceAll("<", "&lt;")
+		.replaceAll(">", "&gt;")
+		.replaceAll('"', "&quot;")
+		.replaceAll("'", "&#39;")
+}
+
 function sendHtml(res: ServerResponse, status: number, html: string): void {
 	res.writeHead(status, { "content-type": "text/html; charset=utf-8" })
 	res.end(html)
@@ -144,7 +153,7 @@ function rejectCallbackError(res: ServerResponse, url: URL, reject: (error: Erro
 		return false
 	}
 	const detail = url.searchParams.get("error_description") ?? errorParam
-	sendHtml(res, 400, `<html><body><h1>Login failed</h1><p>${detail}</p></body></html>`)
+	sendHtml(res, 400, `<html><body><h1>Login failed</h1><p>${escapeHtml(detail)}</p></body></html>`)
 	reject(new Error(`OAuth login rejected: ${detail}`))
 	return true
 }
@@ -216,6 +225,8 @@ function createCallbackDeferred(): {
 		holder.resolve = resolve
 		holder.reject = reject
 	})
+	// Prevent unhandledRejection if an error callback arrives before waitForCallback() is called.
+	promise.catch(() => undefined)
 	return {
 		promise,
 		resolve: (result) => holder.resolve?.(result),

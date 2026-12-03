@@ -74,13 +74,15 @@ class BackgroundTaskRegistry {
 	readonly #notifications: BackgroundNotification[] = []
 	#nextId = 1
 
-	#notifyOnFinish(id: string, execPromise: Promise<HarnessToolExecResult>): void {
+	#notifyOnFinish(info: BackgroundTaskInfo, execPromise: Promise<HarnessToolExecResult>): void {
 		void execPromise.then((res) => {
-			this.#notifications.push({
-				taskId: id,
-				kind: "command",
-				summary: `Background command ${id} exited with code ${res.exitCode}`
-			})
+			if (info.status !== "killed") {
+				this.#notifications.push({
+					taskId: info.id,
+					kind: "command",
+					summary: `Background command ${info.id} exited with code ${res.exitCode}`
+				})
+			}
 		})
 	}
 
@@ -101,19 +103,19 @@ class BackgroundTaskRegistry {
 	}
 
 	async #settleWithYield(
-		id: string,
+		info: BackgroundTaskInfo,
 		execPromise: Promise<HarnessToolExecResult>,
 		yieldAfterMs?: number
 	): Promise<StartCommandResult> {
 		if (yieldAfterMs === undefined || yieldAfterMs <= 0) {
-			return { completed: true, taskId: id, result: await execPromise }
+			return { completed: true, taskId: info.id, result: await execPromise }
 		}
 		const outcome = await raceWithYield(execPromise, yieldAfterMs)
 		if (outcome.kind === "done") {
-			return { completed: true, taskId: id, result: outcome.result }
+			return { completed: true, taskId: info.id, result: outcome.result }
 		}
-		this.#notifyOnFinish(id, execPromise)
-		return { completed: false, taskId: id }
+		this.#notifyOnFinish(info, execPromise)
+		return { completed: false, taskId: info.id }
 	}
 
 	/**
@@ -139,10 +141,10 @@ class BackgroundTaskRegistry {
 			.catch((error: unknown) => recordTaskError(info, error))
 
 		if (opts.forceBackground === true) {
-			this.#notifyOnFinish(info.id, execPromise)
+			this.#notifyOnFinish(info, execPromise)
 			return Promise.resolve({ completed: false, taskId: info.id })
 		}
-		return this.#settleWithYield(info.id, execPromise, opts.yieldAfterMs)
+		return this.#settleWithYield(info, execPromise, opts.yieldAfterMs)
 	}
 
 	scheduleTimer(durationSeconds: number, prompt: string): string {
@@ -189,6 +191,13 @@ class BackgroundTaskRegistry {
 		return task === undefined ? undefined : { ...task }
 	}
 
+	/**
+	 * Cancels a scheduled timer or marks a running background command as killed.
+	 *
+	 * Clears timers immediately and suppresses any subsequent completion
+	 * notification for killed commands (note: `HarnessToolEnvironment.exec` does
+	 * not yet accept an `AbortSignal`, so the underlying child process is not signaled).
+	 */
 	kill(taskId: string): boolean {
 		const task = this.#tasks.get(taskId)
 		if (task === undefined) {
