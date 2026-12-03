@@ -8,6 +8,7 @@ export {
 } from "./client/auth.ts"
 export {
 	buildCodexHeaders,
+	CODEX_CLI_VERSION,
 	EXCLUDE_HEADER,
 	EXCLUDE_STREAM_FIELDS_HEADER,
 	RESPONSES_WEBSOCKETS_BETA,

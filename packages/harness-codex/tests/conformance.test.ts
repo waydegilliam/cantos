@@ -1,4 +1,4 @@
-import { createCodexHarnessAdapter, TURN_STATE_HEADER } from "#/index.ts"
+import { CODEX_CLI_VERSION, createCodexHarnessAdapter, TURN_STATE_HEADER } from "#/index.ts"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { zstdDecompressSync } from "node:zlib"
@@ -11,7 +11,8 @@ import {
 	type CapturedHttpRequest,
 	decodeJsonRequestBody,
 	diffCapturedRequests,
-	normalizeCapturedRequest
+	normalizeCapturedRequest,
+	readMiseToolVersion
 } from "@cantos/harness-runtime"
 
 const PKG_ROOT = dirname(import.meta.dirname)
@@ -282,11 +283,20 @@ describe("Codex upstream request conformance", () => {
 		expect(applyPatch?.format?.syntax).toBe("lark")
 	})
 
+	it("keeps CODEX_CLI_VERSION, mise.toml, and golden-requests.json pinned to the same version", () => {
+		const miseVersion = readMiseToolVersion(join(PKG_ROOT, "mise.toml"), "codex")
+		const golden = GoldenFixtureSchema.parse(
+			JSON.parse(readFileSync(join(PKG_ROOT, "upstream/golden-requests.json"), "utf8"))
+		)
+
+		expect(CODEX_CLI_VERSION).toBe(miseVersion)
+		expect(golden.cliVersion).toContain(miseVersion)
+	})
+
 	it.skipIf(!LIVE_UPSTREAM)(
 		"matches live installed codex CLI capture against golden-requests.json",
 		async () => {
-			const { captureCodexUpstreamRequests } =
-				await import("../../harness-runtime/scripts/capture-upstream-requests.ts")
+			const { captureCodexUpstreamRequests } = await import("../scripts/capture-upstream.ts")
 			const golden = GoldenFixtureSchema.parse(
 				JSON.parse(readFileSync(join(PKG_ROOT, "upstream/golden-requests.json"), "utf8"))
 			)
