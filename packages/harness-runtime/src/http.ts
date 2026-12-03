@@ -130,6 +130,10 @@ function canRetryResponse(response: Response): boolean {
 	return shouldRetryHeader === "true" || isRetryableStatus(response.status)
 }
 
+function computeBackoffMs(policy: RetryPolicy, attempt: number): number {
+	return Math.min(policy.maxDelayMs, policy.initialDelayMs * policy.multiplier ** attempt)
+}
+
 async function handleFailedResponse(
 	response: Response,
 	ctx: { attempt: number; policy: RetryPolicy; signal?: AbortSignal }
@@ -139,15 +143,35 @@ async function handleFailedResponse(
 	if (!canRetryResponse(response) || ctx.attempt >= ctx.policy.maxRetries || ctx.signal?.aborted === true) {
 		throw new HarnessHttpError(response.status, bodyText, retryAfterMs)
 	}
-	const backoffMs = Math.min(ctx.policy.maxDelayMs, ctx.policy.initialDelayMs * ctx.policy.multiplier ** ctx.attempt)
-	await sleepWithAbort(retryAfterMs ?? backoffMs, ctx.signal)
+	await sleepWithAbort(retryAfterMs ?? computeBackoffMs(ctx.policy, ctx.attempt), ctx.signal)
+}
+
+async function attemptFetch(
+	doFetch: typeof fetch,
+	options: FetchWithRetryOptions,
+	ctx: { attempt: number; policy: RetryPolicy }
+): Promise<Response | undefined> {
+	try {
+		return await doFetch(options.url, {
+			method: options.method ?? "POST",
+			headers: options.headers,
+			body: buildRequestBody(options.body),
+			signal: options.signal
+		})
+	} catch (error) {
+		if (ctx.attempt >= ctx.policy.maxRetries || options.signal?.aborted === true) {
+			throw error
+		}
+		await sleepWithAbort(computeBackoffMs(ctx.policy, ctx.attempt), options.signal)
+		return undefined
+	}
 }
 
 /**
  * Sends an HTTP request with retry and backoff for transient provider failures.
  *
- * Upstream inference APIs routinely return 429, 529 (overloaded), or 5xx during
- * streaming sessions; retrying here with `x-should-retry` and `Retry-After`
+ * Upstream inference APIs routinely return 429, 529 (overloaded), 5xx, or drop
+ * connections mid-session; retrying here with `x-should-retry` and `Retry-After`
  * handling prevents mid-turn aborts while respecting explicit server opt-outs.
  *
  * @throws {HarnessHttpError} When retries are exhausted or the status is non-retryable.
@@ -157,16 +181,13 @@ async function fetchWithRetry(options: FetchWithRetryOptions): Promise<Response>
 	const doFetch = options.fetchImpl ?? fetch
 
 	for (let attempt = 0; ; attempt += 1) {
-		const response = await doFetch(options.url, {
-			method: options.method ?? "POST",
-			headers: options.headers,
-			body: buildRequestBody(options.body),
-			signal: options.signal
-		})
-		if (response.ok) {
-			return response
+		const response = await attemptFetch(doFetch, options, { attempt, policy })
+		if (response !== undefined) {
+			if (response.ok) {
+				return response
+			}
+			await handleFailedResponse(response, { attempt, policy, signal: options.signal })
 		}
-		await handleFailedResponse(response, { attempt, policy, signal: options.signal })
 	}
 }
 

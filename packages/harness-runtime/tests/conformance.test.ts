@@ -4,8 +4,12 @@ import {
 	compressGzip,
 	decodeJsonRequestBody,
 	diffCapturedRequests,
-	normalizeCapturedRequest
+	normalizeCapturedRequest,
+	readMiseToolVersion
 } from "#/index.ts"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 
 describe("conformance normalization and diffing", () => {
@@ -88,5 +92,17 @@ describe("conformance normalization and diffing", () => {
 				"param:stale_field": "already fixed"
 			})
 		).toThrow(/Stale allowlist entries \(1\)/u)
+	})
+
+	it("reads pinned tool versions from mise.toml and rejects missing tools", () => {
+		const dir = mkdtempSync(join(tmpdir(), "cantos-mise-test-"))
+		try {
+			const tomlPath = join(dir, "mise.toml")
+			writeFileSync(tomlPath, '[tools]\nclaude = "2.1.325"\n\n[tasks.test]\nrun = "echo ok"\n', "utf8")
+			expect(readMiseToolVersion(tomlPath, "claude")).toBe("2.1.325")
+			expect(() => readMiseToolVersion(tomlPath, "codex")).toThrow(/not pinned/u)
+		} finally {
+			rmSync(dir, { recursive: true, force: true })
+		}
 	})
 })

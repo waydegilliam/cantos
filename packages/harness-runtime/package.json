@@ -12,8 +12,7 @@
 		}
 	},
 	"dependencies": {
-		"@cantos/core": "workspace:*",
-		"zod": "catalog:"
+		"@cantos/core": "workspace:*"
 	},
 	"devDependencies": {
 		"@types/node": "catalog:dev"
