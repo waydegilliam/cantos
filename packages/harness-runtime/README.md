@@ -5,13 +5,14 @@ harnesses (`@cantos/harness-claude`, `@cantos/harness-codex`).
 
 ## Modules
 
-| Module                    | Purpose                                                                                                                                                                                                                         |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/http.ts`             | `fetchWithRetry` (exponential backoff, `Retry-After` parsing), `HarnessHttpError`, `compressGzip`, `compressZstd`.                                                                                                              |
-| `src/sse.ts`              | Streaming `parseSseStream` async iterator for Server-Sent Events.                                                                                                                                                               |
-| `src/oauth.ts`            | PKCE challenge/verifier generation (`generatePkce`), local loopback OAuth callback server (`startLoopbackCallbackServer`), `SingleFlight` token refresh deduplication, private JSON file helpers.                               |
-| `src/background-tasks.ts` | `BackgroundTaskRegistry` with `runWithYield` so long-running shell commands can yield a task/session ID.                                                                                                                        |
-| `src/conformance.ts`      | Request normalization (`normalizeCapturedRequest`), gzip/zstd JSON decoding (`decodeJsonRequestBody`), structural request diffing (`diffCapturedRequests`), and strict bidirectional allowlist assertion (`assertConformance`). |
+| Module                       | Purpose                                                                                                                                                                                                                         |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/http.ts`                | `fetchWithRetry` (exponential backoff, `Retry-After` parsing), `HarnessHttpError`, `compressGzip`, `compressZstd`.                                                                                                              |
+| `src/sse.ts`                 | Streaming `parseSseStream` async iterator for Server-Sent Events.                                                                                                                                                               |
+| `src/oauth.ts`               | PKCE challenge/verifier generation (`generatePkce`), local loopback OAuth callback server (`startLoopbackCallbackServer`), `SingleFlight` token refresh deduplication, private JSON file helpers.                               |
+| `src/background-tasks.ts`    | `BackgroundTaskRegistry` with `runWithYield` so long-running shell commands can yield a task/session ID.                                                                                                                        |
+| `src/conformance.ts`         | Request normalization (`normalizeCapturedRequest`), gzip/zstd JSON decoding (`decodeJsonRequestBody`), structural request diffing (`diffCapturedRequests`), and strict bidirectional allowlist assertion (`assertConformance`). |
+| `src/conformance-capture.ts` | Provider-agnostic local stub server, CLI runner, SSE reply writer, and `mise.toml` version-pin reader used by per-harness capture scripts and conformance tests.                                                                |
 
 ## Upstream Conformance Model
 
@@ -27,8 +28,9 @@ During `pnpm test` (100% offline, no CLIs or credentials required), each harness
     - **Undocumented difference → fails the test** (prevents silent drift).
     - **Stale allowlist entry → fails the test** (forces removing entries once parity is achieved).
 
-To refresh golden fixtures locally using your installed `claude` and `codex` CLIs:
+To refresh golden fixtures locally using each harness's Mise-pinned CLI:
 
 ```bash
-node packages/harness-runtime/scripts/capture-upstream-requests.ts all
+mise run //packages/harness-claude:capture
+mise run //packages/harness-codex:capture
 ```

@@ -15,6 +15,17 @@ export {
 	type NormalizeRequestOptions
 } from "./conformance.ts"
 export {
+	listenLocal,
+	readCliVersion,
+	readMiseToolVersion,
+	recordCapturedRequest,
+	runCli,
+	runWithCaptureDirs,
+	writeGoldenFixture,
+	writeSseResponse,
+	type GoldenRequestsFixture
+} from "./conformance-capture.ts"
+export {
 	compressGzip,
 	compressZstd,
 	DEFAULT_RETRY_POLICY,
