@@ -1,0 +1,108 @@
+import {
+	assertConformance,
+	type CapturedHttpRequest,
+	compressGzip,
+	decodeJsonRequestBody,
+	diffCapturedRequests,
+	normalizeCapturedRequest,
+	readMiseToolVersion
+} from "#/index.ts"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { describe, expect, it } from "vitest"
+
+describe("conformance normalization and diffing", () => {
+	it("normalizes headers, auth secrets, cwd paths, UUIDs, and ISO dates", () => {
+		const normalized = normalizeCapturedRequest(
+			{
+				round: 1,
+				method: "post",
+				path: "/v1/messages",
+				headers: {
+					Host: "127.0.0.1:1234",
+					"Content-Length": "42",
+					"X-Api-Key": "sk-ant-secret",
+					Authorization: "Bearer super-secret",
+					"Session-Id": "550e8400-e29b-41d4-a716-446655440000"
+				},
+				body: {
+					cwd: "/tmp/my-repo",
+					today: "2026-11-30",
+					id: "550e8400-e29b-41d4-a716-446655440000"
+				}
+			},
+			{ cwd: "/tmp/my-repo", today: "2026-11-30" }
+		)
+
+		expect(normalized.method).toBe("POST")
+		expect(normalized.headers).toEqual({
+			authorization: "Bearer <token>",
+			"session-id": "<uuid>",
+			"x-api-key": "<api-key>"
+		})
+		expect(normalized.body).toEqual({
+			cwd: "<cwd>",
+			id: "<uuid>",
+			today: "<date>"
+		})
+	})
+
+	it("decodes gzip-compressed JSON request bodies", () => {
+		const gz = compressGzip(Buffer.from('{"model":"claude-opus-5-5"}   ', "utf8"))
+		expect(decodeJsonRequestBody(gz, "gzip")).toEqual({ model: "claude-opus-5-5" })
+	})
+
+	it("enforces a strict bidirectional allowlist (fails on undocumented diffs and stale entries)", () => {
+		const upstream: CapturedHttpRequest[] = [
+			{
+				round: 1,
+				method: "POST",
+				path: "/v1/messages",
+				headers: { "anthropic-version": "2023-06-01", "x-app": "cli" },
+				body: {
+					model: "claude-opus-5-5",
+					tools: [{ name: "Read", description: "Read a file" }],
+					messages: [{ role: "user", content: "hi" }]
+				}
+			}
+		]
+		const emulated: CapturedHttpRequest[] = [
+			{
+				round: 1,
+				method: "POST",
+				path: "/v1/messages",
+				headers: { "anthropic-version": "2023-06-01" },
+				body: {
+					model: "claude-opus-5-5",
+					tools: [{ name: "Read", description: "Read a file" }],
+					messages: [{ role: "user", content: "hi" }]
+				}
+			}
+		]
+
+		const diffs = diffCapturedRequests(upstream, emulated)
+		expect([...diffs.keys()]).toEqual(["header:x-app"])
+
+		expect(() => assertConformance(diffs, { "header:x-app": "not sent yet" })).not.toThrow()
+		expect(() => assertConformance(diffs, {})).toThrow(/Undocumented differences \(1\)/u)
+		expect(() =>
+			assertConformance(diffs, {
+				"header:x-app": "not sent yet",
+				"param:stale_field": "already fixed"
+			})
+		).toThrow(/Stale allowlist entries \(1\)/u)
+	})
+
+	it("reads pinned tool versions from mise.toml and rejects missing tools", () => {
+		const dir = mkdtempSync(join(tmpdir(), "cantos-mise-test-"))
+		try {
+			const tomlPath = join(dir, "mise.toml")
+			writeFileSync(tomlPath, '[tools]\nclaude = "2.1.325"\n\n[tasks.test]\nrun = "echo ok"\n', "utf8")
+			expect(readMiseToolVersion(tomlPath, "claude")).toBe("2.1.325")
+			expect(() => readMiseToolVersion(tomlPath, "codex")).toThrow(/not pinned/u)
+		} finally {
+			rmSync(dir, { recursive: true, force: true })
+		}
+	})
+})
