@@ -117,6 +117,26 @@ function buildRequestBody(options: SendClaudeMessageOptions): {
 	return { body: JSON.stringify(payload), extraHeaders: {} }
 }
 
+function parseAnthropicRetryAfterMs(headers: Headers): number | undefined {
+	const raw = headers.get("retry-after-ms")
+	if (raw === null) {
+		return undefined
+	}
+	const parsed = Number(raw)
+	return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : undefined
+}
+
+function shouldRetryAnthropicResponse(response: Response): boolean | undefined {
+	const shouldRetry = response.headers.get("x-should-retry")
+	if (shouldRetry === "false") {
+		return false
+	}
+	if (shouldRetry === "true" || response.status === 529) {
+		return true
+	}
+	return undefined
+}
+
 /**
  * Sends a streaming Messages API request and decodes SSE events into blocks.
  *
@@ -141,6 +161,8 @@ async function streamClaudeMessage(options: SendClaudeMessageOptions): Promise<C
 		body,
 		signal: options.signal,
 		retry: options.retry,
+		getRetryAfterMs: parseAnthropicRetryAfterMs,
+		shouldRetry: shouldRetryAnthropicResponse,
 		fetchImpl: options.fetchImpl
 	})
 	if (response.body === null) {
