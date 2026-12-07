@@ -81,31 +81,6 @@ function sendHtml(res: ServerResponse, status: number, html: string): void {
 	res.end(html)
 }
 
-function rejectCallbackError(res: ServerResponse, url: URL, reject: (error: Error) => void): boolean {
-	const errorParam = url.searchParams.get("error")
-	if (errorParam === null) {
-		return false
-	}
-	const detail = url.searchParams.get("error_description") ?? errorParam
-	sendHtml(res, 400, `<html><body><h1>Login failed</h1><p>${escapeHtml(detail)}</p></body></html>`)
-	reject(new Error(`OAuth login rejected: ${detail}`))
-	return true
-}
-
-function resolveCallbackCode(res: ServerResponse, url: URL, resolve: (result: LoopbackCallbackResult) => void): void {
-	const code = url.searchParams.get("code")
-	if (code === null || code.length === 0) {
-		res.writeHead(400, { "content-type": "text/plain" }).end("Missing authorization code")
-		return
-	}
-	sendHtml(
-		res,
-		200,
-		"<html><body><h1>Login complete</h1><p>You can close this tab and return to Cantos.</p></body></html>"
-	)
-	resolve({ code, state: url.searchParams.get("state"), url })
-}
-
 function handleOauthCallbackRequest(
 	req: IncomingMessage,
 	res: ServerResponse,
@@ -120,9 +95,24 @@ function handleOauthCallbackRequest(
 		res.writeHead(404).end("Not Found")
 		return
 	}
-	if (!rejectCallbackError(res, url, ctx.reject)) {
-		resolveCallbackCode(res, url, ctx.resolve)
+	const errorParam = url.searchParams.get("error")
+	if (errorParam !== null) {
+		const detail = url.searchParams.get("error_description") ?? errorParam
+		sendHtml(res, 400, `<html><body><h1>Login failed</h1><p>${escapeHtml(detail)}</p></body></html>`)
+		ctx.reject(new Error(`OAuth login rejected: ${detail}`))
+		return
 	}
+	const code = url.searchParams.get("code")
+	if (code === null || code.length === 0) {
+		res.writeHead(400, { "content-type": "text/plain" }).end("Missing authorization code")
+		return
+	}
+	sendHtml(
+		res,
+		200,
+		"<html><body><h1>Login complete</h1><p>You can close this tab and return to Cantos.</p></body></html>"
+	)
+	ctx.resolve({ code, state: url.searchParams.get("state"), url })
 }
 
 async function raceCallbackWithTimeout(

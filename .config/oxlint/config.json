@@ -44,6 +44,7 @@
 		"one-var": "off",
 		"sort-keys": "off",
 		"func-style": "off",
+		"max-statements": "off",
 		"no-magic-numbers": "off",
 		"no-redeclare": "off",
 		"no-ternary": "off",
@@ -145,7 +146,6 @@
 			"rules": {
 				"max-lines": "off",
 				"max-lines-per-function": "off",
-				"max-statements": "off",
 				"unicorn/max-nested-calls": "off"
 			}
 		},

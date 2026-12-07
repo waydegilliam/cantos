@@ -58,55 +58,6 @@ function consumeParts(parts: readonly string[], pendingLines: string[]): SseEven
 	return emitted
 }
 
-async function safeReleaseReader(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
-	try {
-		await reader.cancel()
-	} catch {
-		// Stream already closed or aborted.
-	}
-	reader.releaseLock()
-}
-
-function splitBufferLines(state: { buffer: string }, text: string): string[] {
-	state.buffer += text
-	const parts = state.buffer.split("\n")
-	state.buffer = parts.pop() ?? ""
-	return parts
-}
-
-function attachAbortCancel(reader: ReadableStreamDefaultReader<Uint8Array>, signal?: AbortSignal): () => void {
-	if (signal === undefined) {
-		return () => undefined
-	}
-	const onAbort = () => {
-		void reader.cancel().catch(() => undefined)
-	}
-	signal.addEventListener("abort", onAbort, { once: true })
-	return () => signal.removeEventListener("abort", onAbort)
-}
-
-async function* readSseChunks(
-	reader: ReadableStreamDefaultReader<Uint8Array>,
-	pendingLines: string[],
-	signal?: AbortSignal
-): AsyncGenerator<SseEvent> {
-	const decoder = new TextDecoder()
-	const state = { buffer: "" }
-
-	for (;;) {
-		const chunk = signal?.aborted === true ? { done: true as const, value: undefined } : await reader.read()
-		if (chunk.done) {
-			break
-		}
-		yield* consumeParts(splitBufferLines(state, decoder.decode(chunk.value, { stream: true })), pendingLines)
-	}
-
-	const trailing = signal?.aborted === true ? "" : `${state.buffer}${decoder.decode()}`
-	if (trailing.length > 0) {
-		pendingLines.push(trailing)
-	}
-}
-
 /**
  * Streams parsed Server-Sent Events from a Fetch `ReadableStream`.
  *
@@ -116,18 +67,44 @@ async function* readSseChunks(
  */
 async function* parseSseStream(body: ReadableStream<Uint8Array>, signal?: AbortSignal): AsyncGenerator<SseEvent> {
 	const reader = body.getReader()
+	const decoder = new TextDecoder()
 	const pendingLines: string[] = []
-	const detachAbort = attachAbortCancel(reader, signal)
+	let buffer = ""
+	const onAbort = () => {
+		void reader.cancel().catch(() => undefined)
+	}
+	signal?.addEventListener("abort", onAbort, { once: true })
 
 	try {
-		yield* readSseChunks(reader, pendingLines, signal)
-		const finalEvent = signal?.aborted === true ? undefined : flushBlock(pendingLines)
-		if (finalEvent !== undefined) {
-			yield finalEvent
+		for (;;) {
+			const chunk = signal?.aborted === true ? { done: true as const, value: undefined } : await reader.read()
+			if (chunk.done) {
+				break
+			}
+			buffer += decoder.decode(chunk.value, { stream: true })
+			const parts = buffer.split("\n")
+			buffer = parts.pop() ?? ""
+			yield* consumeParts(parts, pendingLines)
+		}
+
+		if (signal?.aborted !== true) {
+			const trailing = `${buffer}${decoder.decode()}`
+			if (trailing.length > 0) {
+				pendingLines.push(trailing)
+			}
+			const finalEvent = flushBlock(pendingLines)
+			if (finalEvent !== undefined) {
+				yield finalEvent
+			}
 		}
 	} finally {
-		detachAbort()
-		await safeReleaseReader(reader)
+		signal?.removeEventListener("abort", onAbort)
+		try {
+			await reader.cancel()
+		} catch {
+			// Stream already closed or aborted.
+		}
+		reader.releaseLock()
 	}
 }
 

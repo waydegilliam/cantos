@@ -37,11 +37,6 @@ function recordTaskResult(info: BackgroundTaskInfo, result: HarnessToolExecResul
 	return result
 }
 
-function recordTaskError(info: BackgroundTaskInfo, error: unknown): HarnessToolExecResult {
-	const message = error instanceof Error ? error.message : String(error)
-	return recordTaskResult(info, { stdout: "", stderr: message, exitCode: 1 })
-}
-
 async function raceWithYield(
 	execPromise: Promise<HarnessToolExecResult>,
 	yieldMs: number
@@ -86,7 +81,22 @@ class BackgroundTaskRegistry {
 		})
 	}
 
-	#createCommandTask(command: string): BackgroundTaskInfo {
+	/**
+	 * Runs a shell command in `env` and either returns its result inline or yields
+	 * early with a `taskId` while the command continues in the background.
+	 *
+	 * Both Claude's `Bash` (`run_in_background`) and Codex's `exec_command`
+	 * (`yield_time_ms`) need long-running commands (e.g. dev servers, slow builds)
+	 * to hand control back to the model instead of blocking the entire turn.
+	 *
+	 * @param opts.yieldAfterMs - Max time to wait before returning `{ completed: false, taskId }`.
+	 * @param opts.forceBackground - Immediately background the command without waiting.
+	 */
+	async runWithYield(
+		env: HarnessToolEnvironment,
+		command: string,
+		opts: { cwd?: string; timeoutMs?: number; yieldAfterMs?: number; forceBackground?: boolean } = {}
+	): Promise<StartCommandResult> {
 		const id = `task_${this.#nextId}`
 		this.#nextId += 1
 		const info: BackgroundTaskInfo = {
@@ -99,52 +109,28 @@ class BackgroundTaskRegistry {
 			stderr: ""
 		}
 		this.#tasks.set(id, info)
-		return info
-	}
 
-	async #settleWithYield(
-		info: BackgroundTaskInfo,
-		execPromise: Promise<HarnessToolExecResult>,
-		yieldAfterMs?: number
-	): Promise<StartCommandResult> {
-		if (yieldAfterMs === undefined || yieldAfterMs <= 0) {
+		const execPromise = env
+			.exec(command, { cwd: opts.cwd, timeoutMs: opts.timeoutMs })
+			.then((result) => recordTaskResult(info, result))
+			.catch((error: unknown) => {
+				const message = error instanceof Error ? error.message : String(error)
+				return recordTaskResult(info, { stdout: "", stderr: message, exitCode: 1 })
+			})
+
+		if (opts.forceBackground === true) {
+			this.#notifyOnFinish(info, execPromise)
+			return { completed: false, taskId: info.id }
+		}
+		if (opts.yieldAfterMs === undefined || opts.yieldAfterMs <= 0) {
 			return { completed: true, taskId: info.id, result: await execPromise }
 		}
-		const outcome = await raceWithYield(execPromise, yieldAfterMs)
+		const outcome = await raceWithYield(execPromise, opts.yieldAfterMs)
 		if (outcome.kind === "done") {
 			return { completed: true, taskId: info.id, result: outcome.result }
 		}
 		this.#notifyOnFinish(info, execPromise)
 		return { completed: false, taskId: info.id }
-	}
-
-	/**
-	 * Runs a shell command in `env` and either returns its result inline or yields
-	 * early with a `taskId` while the command continues in the background.
-	 *
-	 * Both Claude's `Bash` (`run_in_background`) and Codex's `exec_command`
-	 * (`yield_time_ms`) need long-running commands (e.g. dev servers, slow builds)
-	 * to hand control back to the model instead of blocking the entire turn.
-	 *
-	 * @param opts.yieldAfterMs - Max time to wait before returning `{ completed: false, taskId }`.
-	 * @param opts.forceBackground - Immediately background the command without waiting.
-	 */
-	runWithYield(
-		env: HarnessToolEnvironment,
-		command: string,
-		opts: { cwd?: string; timeoutMs?: number; yieldAfterMs?: number; forceBackground?: boolean } = {}
-	): Promise<StartCommandResult> {
-		const info = this.#createCommandTask(command)
-		const execPromise = env
-			.exec(command, { cwd: opts.cwd, timeoutMs: opts.timeoutMs })
-			.then((result) => recordTaskResult(info, result))
-			.catch((error: unknown) => recordTaskError(info, error))
-
-		if (opts.forceBackground === true) {
-			this.#notifyOnFinish(info, execPromise)
-			return Promise.resolve({ completed: false, taskId: info.id })
-		}
-		return this.#settleWithYield(info, execPromise, opts.yieldAfterMs)
 	}
 
 	scheduleTimer(durationSeconds: number, prompt: string): string {

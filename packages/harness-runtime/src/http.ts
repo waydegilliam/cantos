@@ -36,36 +36,21 @@ class HarnessHttpError extends Error {
 	}
 }
 
-function parseNonNegativeNumber(raw: string | null): number | undefined {
-	if (raw === null) {
-		return undefined
-	}
-	const parsed = Number(raw)
-	return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined
-}
-
-function parseRetryAfterHeader(retryAfter: string | null): number | undefined {
-	if (retryAfter === null) {
-		return undefined
-	}
-	const seconds = parseNonNegativeNumber(retryAfter)
-	if (seconds !== undefined) {
-		return Math.round(seconds * 1000)
-	}
-	const timestamp = Date.parse(retryAfter)
-	return Number.isFinite(timestamp) ? Math.max(0, timestamp - Date.now()) : undefined
-}
-
 /**
  * Parses the standard HTTP `Retry-After` header (delta-seconds or HTTP-date)
  * into milliseconds.
  */
 function parseRetryAfterMs(headers: Headers): number | undefined {
-	return parseRetryAfterHeader(headers.get("retry-after"))
-}
-
-function isRetryableStatus(status: number): boolean {
-	return status === 408 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504
+	const retryAfter = headers.get("retry-after")
+	if (retryAfter === null) {
+		return undefined
+	}
+	const seconds = Number(retryAfter)
+	if (Number.isFinite(seconds) && seconds >= 0) {
+		return Math.round(seconds * 1000)
+	}
+	const timestamp = Date.parse(retryAfter)
+	return Number.isFinite(timestamp) ? Math.max(0, timestamp - Date.now()) : undefined
 }
 
 function toAbortError(signal?: AbortSignal): Error {
@@ -107,24 +92,7 @@ interface FetchWithRetryOptions {
 	fetchImpl?: typeof fetch
 }
 
-function buildRequestBody(body: string | Uint8Array | undefined): string | Uint8Array<ArrayBuffer> | undefined {
-	if (body === undefined) {
-		return undefined
-	}
-	return typeof body === "string" ? body : new Uint8Array(body)
-}
-
-function canRetryResponse(response: Response, shouldRetry?: (response: Response) => boolean | undefined): boolean {
-	const override = shouldRetry?.(response)
-	return override ?? isRetryableStatus(response.status)
-}
-
-function resolveRetryAfterMs(
-	headers: Headers,
-	getRetryAfterMs?: (headers: Headers) => number | undefined
-): number | undefined {
-	return getRetryAfterMs?.(headers) ?? parseRetryAfterMs(headers)
-}
+const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504])
 
 function computeBackoffMs(policy: RetryPolicy, attempt: number): number {
 	return Math.min(policy.maxDelayMs, policy.initialDelayMs * policy.multiplier ** attempt)
@@ -134,11 +102,12 @@ async function handleFailedResponse(
 	response: Response,
 	ctx: { attempt: number; policy: RetryPolicy; options: FetchWithRetryOptions }
 ): Promise<void> {
-	const retryAfterMs = resolveRetryAfterMs(response.headers, ctx.options.getRetryAfterMs)
+	const retryAfterMs = ctx.options.getRetryAfterMs?.(response.headers) ?? parseRetryAfterMs(response.headers)
 	const bodyText = await response.text().catch(() => "")
+	const canRetry = ctx.options.shouldRetry?.(response) ?? RETRYABLE_STATUSES.has(response.status)
 	const retryAfterTooLong = retryAfterMs !== undefined && retryAfterMs > ctx.policy.maxDelayMs
 	if (
-		!canRetryResponse(response, ctx.options.shouldRetry) ||
+		!canRetry ||
 		ctx.attempt >= ctx.policy.maxRetries ||
 		ctx.options.signal?.aborted === true ||
 		retryAfterTooLong
@@ -153,11 +122,13 @@ async function attemptFetch(
 	options: FetchWithRetryOptions,
 	ctx: { attempt: number; policy: RetryPolicy }
 ): Promise<Response | undefined> {
+	const body =
+		options.body === undefined || typeof options.body === "string" ? options.body : new Uint8Array(options.body)
 	try {
 		return await doFetch(options.url, {
 			method: options.method ?? "POST",
 			headers: options.headers,
-			body: buildRequestBody(options.body),
+			body,
 			signal: options.signal
 		})
 	} catch (error) {
