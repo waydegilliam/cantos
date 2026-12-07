@@ -1,5 +1,7 @@
-import { createHash, randomBytes } from "node:crypto"
+import { hash, randomBytes } from "node:crypto"
+import { once } from "node:events"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
+import { setTimeout as delay } from "node:timers/promises"
 
 /** PKCE S256 verifier, challenge, and state tuple for OAuth 2.0 login flows. */
 interface PkcePair {
@@ -17,9 +19,11 @@ interface PkcePair {
  */
 function generatePkce(): PkcePair {
 	const verifier = randomBytes(32).toString("base64url")
-	const challenge = createHash("sha256").update(verifier).digest("base64url")
-	const state = randomBytes(24).toString("base64url")
-	return { verifier, challenge, state }
+	return {
+		verifier,
+		challenge: hash("sha256", verifier, "base64url"),
+		state: randomBytes(24).toString("base64url")
+	}
 }
 
 interface LoopbackCallbackResult {
@@ -35,25 +39,34 @@ interface LoopbackServerHandle {
 	close: () => Promise<void>
 }
 
-function tryListen(server: Server, port: number): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const onError = (error: Error) => {
-			server.off("listening", onListening)
-			reject(error)
-		}
-		const onListening = () => {
-			server.off("error", onError)
-			const address = server.address()
-			if (address === null || typeof address === "string") {
-				reject(new Error("Loopback OAuth server did not bind to a TCP port"))
-				return
-			}
-			resolve(address.port)
-		}
-		server.once("error", onError)
-		server.once("listening", onListening)
-		server.listen(port, "127.0.0.1")
-	})
+const HTML_CONTENT_TYPE = "text/html; charset=utf-8"
+const HTML_ESCAPES: Record<string, string> = {
+	"&": "&amp;",
+	"<": "&lt;",
+	">": "&gt;",
+	'"': "&quot;",
+	"'": "&#39;"
+}
+
+function escapeHtml(raw: string): string {
+	return raw.replaceAll(/[&<>"']/gu, (ch) => HTML_ESCAPES[ch] ?? ch)
+}
+
+function sendResponse(res: ServerResponse, reply: { status: number; body: string; contentType?: string }): void {
+	res.writeHead(reply.status, { "content-type": reply.contentType ?? "text/plain", connection: "close" }).end(
+		reply.body
+	)
+}
+
+async function tryListen(server: Server, port: number): Promise<number> {
+	const ready = once(server, "listening")
+	server.listen(port, "127.0.0.1")
+	await ready
+	const address = server.address()
+	if (address === null || typeof address === "string") {
+		throw new Error("Loopback OAuth server did not bind to a TCP port")
+	}
+	return address.port
 }
 
 async function bindFirstAvailablePort(server: Server, preferredPorts: readonly number[]): Promise<number> {
@@ -67,20 +80,6 @@ async function bindFirstAvailablePort(server: Server, preferredPorts: readonly n
 	return tryListen(server, 0)
 }
 
-function escapeHtml(raw: string): string {
-	return raw
-		.replaceAll("&", "&amp;")
-		.replaceAll("<", "&lt;")
-		.replaceAll(">", "&gt;")
-		.replaceAll('"', "&quot;")
-		.replaceAll("'", "&#39;")
-}
-
-function sendHtml(res: ServerResponse, status: number, html: string): void {
-	res.writeHead(status, { "content-type": "text/html; charset=utf-8", connection: "close" })
-	res.end(html)
-}
-
 function handleOauthCallbackRequest(
 	req: IncomingMessage,
 	res: ServerResponse,
@@ -92,70 +91,31 @@ function handleOauthCallbackRequest(
 ): void {
 	const url = new URL(req.url ?? "/", "http://127.0.0.1")
 	if (url.pathname !== ctx.callbackPath) {
-		res.writeHead(404, { connection: "close" }).end("Not Found")
+		sendResponse(res, { status: 404, body: "Not Found" })
 		return
 	}
 	const errorParam = url.searchParams.get("error")
 	if (errorParam !== null) {
 		const detail = url.searchParams.get("error_description") ?? errorParam
-		sendHtml(res, 400, `<html><body><h1>Login failed</h1><p>${escapeHtml(detail)}</p></body></html>`)
+		sendResponse(res, {
+			status: 400,
+			body: `<html><body><h1>Login failed</h1><p>${escapeHtml(detail)}</p></body></html>`,
+			contentType: HTML_CONTENT_TYPE
+		})
 		ctx.reject(new Error(`OAuth login rejected: ${detail}`))
 		return
 	}
 	const code = url.searchParams.get("code")
 	if (code === null || code.length === 0) {
-		res.writeHead(400, { "content-type": "text/plain", connection: "close" }).end("Missing authorization code")
+		sendResponse(res, { status: 400, body: "Missing authorization code" })
 		return
 	}
-	sendHtml(
-		res,
-		200,
-		"<html><body><h1>Login complete</h1><p>You can close this tab and return to Cantos.</p></body></html>"
-	)
-	ctx.resolve({ code, state: url.searchParams.get("state"), url })
-}
-
-async function raceCallbackWithTimeout(
-	callbackPromise: Promise<LoopbackCallbackResult>,
-	timeoutMs: number,
-	close: () => Promise<void>
-): Promise<LoopbackCallbackResult> {
-	const holder: { timer?: ReturnType<typeof setTimeout> } = {}
-	try {
-		return await Promise.race([
-			callbackPromise,
-			new Promise<never>((_resolve, reject) => {
-				holder.timer = setTimeout(() => reject(new Error("Timed out waiting for OAuth callback")), timeoutMs)
-			})
-		])
-	} finally {
-		if (holder.timer !== undefined) {
-			clearTimeout(holder.timer)
-		}
-		await close()
-	}
-}
-
-function createCallbackDeferred(): {
-	promise: Promise<LoopbackCallbackResult>
-	resolve: (result: LoopbackCallbackResult) => void
-	reject: (error: Error) => void
-} {
-	const holder: {
-		resolve?: (result: LoopbackCallbackResult) => void
-		reject?: (error: Error) => void
-	} = {}
-	const promise = new Promise<LoopbackCallbackResult>((resolve, reject) => {
-		holder.resolve = resolve
-		holder.reject = reject
+	sendResponse(res, {
+		status: 200,
+		body: "<html><body><h1>Login complete</h1><p>You can close this tab and return to Cantos.</p></body></html>",
+		contentType: HTML_CONTENT_TYPE
 	})
-	// Prevent unhandledRejection if an error callback arrives before waitForCallback() is called.
-	promise.catch(() => undefined)
-	return {
-		promise,
-		resolve: (result) => holder.resolve?.(result),
-		reject: (error) => holder.reject?.(error)
-	}
+	ctx.resolve({ code, state: url.searchParams.get("state"), url })
 }
 
 /**
@@ -170,34 +130,45 @@ function createCallbackDeferred(): {
  */
 async function startLoopbackCallbackServer(
 	callbackPath: string,
-	preferredPorts: readonly number[] = [0]
+	preferredPorts: readonly number[] = []
 ): Promise<LoopbackServerHandle> {
-	const deferred = createCallbackDeferred()
-	const server = createServer((req, res) => {
-		handleOauthCallbackRequest(req, res, {
-			callbackPath,
-			resolve: deferred.resolve,
-			reject: deferred.reject
+	const server = createServer()
+	const callbackPromise = new Promise<LoopbackCallbackResult>((resolve, reject) => {
+		server.on("request", (req, res) => {
+			handleOauthCallbackRequest(req, res, { callbackPath, resolve, reject })
 		})
+		server.once("close", () => reject(new Error("OAuth loopback server closed")))
 	})
+	// Prevent unhandledRejection if an error callback arrives before waitForCallback() is called.
+	callbackPromise.catch(() => undefined)
 
-	const boundPort = await bindFirstAvailablePort(server, preferredPorts)
+	const port = await bindFirstAvailablePort(server, preferredPorts)
 	const closeState: { promise?: Promise<void> } = {}
 	const close = (): Promise<void> => {
-		deferred.reject(new Error("OAuth loopback server closed"))
-		closeState.promise ??= new Promise<void>((resolve) => {
-			server.close(() => resolve())
+		if (closeState.promise === undefined) {
+			closeState.promise = once(server, "close").then(() => undefined)
+			server.close()
 			server.closeIdleConnections()
-		})
+		}
 		return closeState.promise
 	}
 
-	return {
-		port: boundPort,
-		redirectUri: `http://127.0.0.1:${boundPort}${callbackPath}`,
-		waitForCallback: (timeoutMs = 300_000) => raceCallbackWithTimeout(deferred.promise, timeoutMs, close),
-		close
+	const waitForCallback = async (timeoutMs = 300_000): Promise<LoopbackCallbackResult> => {
+		const ac = new AbortController()
+		try {
+			return await Promise.race([
+				callbackPromise,
+				delay(timeoutMs, undefined, { signal: ac.signal }).then(() => {
+					throw new Error("Timed out waiting for OAuth callback")
+				})
+			])
+		} finally {
+			ac.abort()
+			await close()
+		}
 	}
+
+	return { port, redirectUri: `http://127.0.0.1:${port}${callbackPath}`, waitForCallback, close }
 }
 
 export { generatePkce, startLoopbackCallbackServer }

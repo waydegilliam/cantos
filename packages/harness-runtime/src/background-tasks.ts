@@ -1,3 +1,5 @@
+import { setTimeout as delay } from "node:timers/promises"
+
 import type { HarnessToolEnvironment, HarnessToolExecResult } from "@cantos/core"
 
 /** Status snapshot of a background command or scheduled timer. */
@@ -40,19 +42,12 @@ function recordTaskResult(info: BackgroundTaskInfo, result: HarnessToolExecResul
 async function raceWithYield(
 	execPromise: Promise<HarnessToolExecResult>,
 	yieldMs: number
-): Promise<{ kind: "done"; result: HarnessToolExecResult } | { kind: "yield" }> {
-	const holder: { timer?: ReturnType<typeof setTimeout> } = {}
+): Promise<HarnessToolExecResult | undefined> {
+	const ac = new AbortController()
 	try {
-		return await Promise.race([
-			execPromise.then((result) => ({ kind: "done" as const, result })),
-			new Promise<{ kind: "yield" }>((resolve) => {
-				holder.timer = setTimeout(() => resolve({ kind: "yield" }), yieldMs)
-			})
-		])
+		return await Promise.race([execPromise, delay(yieldMs, undefined, { signal: ac.signal })])
 	} finally {
-		if (holder.timer !== undefined) {
-			clearTimeout(holder.timer)
-		}
+		ac.abort()
 	}
 }
 
@@ -69,16 +64,20 @@ class BackgroundTaskRegistry {
 	readonly #notifications: BackgroundNotification[] = []
 	#nextId = 1
 
-	#notifyOnFinish(info: BackgroundTaskInfo, execPromise: Promise<HarnessToolExecResult>): void {
-		void execPromise.then((res) => {
-			if (info.status !== "killed") {
-				this.#notifications.push({
-					taskId: info.id,
-					kind: "command",
-					summary: `Background command ${info.id} exited with code ${res.exitCode}`
-				})
-			}
-		})
+	#createTask(kind: BackgroundTaskInfo["kind"], label: string): BackgroundTaskInfo {
+		const prefix = kind === "command" ? "task" : "timer"
+		const info: BackgroundTaskInfo = {
+			id: `${prefix}_${this.#nextId}`,
+			kind,
+			label,
+			status: "running",
+			startedAt: new Date().toISOString(),
+			stdout: "",
+			stderr: ""
+		}
+		this.#nextId += 1
+		this.#tasks.set(info.id, info)
+		return info
 	}
 
 	/**
@@ -97,79 +96,58 @@ class BackgroundTaskRegistry {
 		command: string,
 		opts: { cwd?: string; timeoutMs?: number; yieldAfterMs?: number; forceBackground?: boolean } = {}
 	): Promise<StartCommandResult> {
-		const id = `task_${this.#nextId}`
-		this.#nextId += 1
-		const info: BackgroundTaskInfo = {
-			id,
-			kind: "command",
-			label: command,
-			status: "running",
-			startedAt: new Date().toISOString(),
-			stdout: "",
-			stderr: ""
-		}
-		this.#tasks.set(id, info)
-
+		const info = this.#createTask("command", command)
 		const execPromise = env
 			.exec(command, { cwd: opts.cwd, timeoutMs: opts.timeoutMs })
+			.catch((error: unknown): HarnessToolExecResult => ({
+				stdout: "",
+				stderr: error instanceof Error ? error.message : String(error),
+				exitCode: 1
+			}))
 			.then((result) => recordTaskResult(info, result))
-			.catch((error: unknown) => {
-				const message = error instanceof Error ? error.message : String(error)
-				return recordTaskResult(info, { stdout: "", stderr: message, exitCode: 1 })
-			})
 
-		if (opts.forceBackground === true) {
-			this.#notifyOnFinish(info, execPromise)
-			return { completed: false, taskId: info.id }
+		if (opts.forceBackground !== true) {
+			const result =
+				opts.yieldAfterMs !== undefined && opts.yieldAfterMs > 0
+					? await raceWithYield(execPromise, opts.yieldAfterMs)
+					: await execPromise
+			if (result !== undefined) {
+				return { completed: true, taskId: info.id, result }
+			}
 		}
-		if (opts.yieldAfterMs === undefined || opts.yieldAfterMs <= 0) {
-			return { completed: true, taskId: info.id, result: await execPromise }
-		}
-		const outcome = await raceWithYield(execPromise, opts.yieldAfterMs)
-		if (outcome.kind === "done") {
-			return { completed: true, taskId: info.id, result: outcome.result }
-		}
-		this.#notifyOnFinish(info, execPromise)
+
+		void execPromise.then((res) => {
+			if (info.status !== "killed") {
+				this.#notifications.push({
+					taskId: info.id,
+					kind: "command",
+					summary: `Background command ${info.id} exited with code ${res.exitCode}`
+				})
+			}
+		})
 		return { completed: false, taskId: info.id }
 	}
 
 	scheduleTimer(durationSeconds: number, prompt: string): string {
-		const id = `timer_${this.#nextId}`
-		this.#nextId += 1
-		const info: BackgroundTaskInfo = {
-			id,
-			kind: "timer",
-			label: prompt,
-			status: "running",
-			startedAt: new Date().toISOString(),
-			stdout: "",
-			stderr: ""
-		}
-		this.#tasks.set(id, info)
-
+		const info = this.#createTask("timer", prompt)
 		const timer = setTimeout(
 			() => {
-				this.#timers.delete(id)
+				this.#timers.delete(info.id)
 				if (info.status === "running") {
 					info.status = "completed"
 					info.completedAt = new Date().toISOString()
 					info.stdout = prompt
-					this.#notifications.push({ taskId: id, kind: "timer", summary: prompt })
+					this.#notifications.push({ taskId: info.id, kind: "timer", summary: prompt })
 				}
 			},
 			Math.max(0, durationSeconds * 1000)
 		)
-
-		this.#timers.set(id, timer)
-		return id
+		this.#timers.set(info.id, timer)
+		return info.id
 	}
 
 	list(): BackgroundTaskInfo[] {
-		const out: BackgroundTaskInfo[] = []
-		for (const task of this.#tasks.values()) {
-			out.push({ ...task })
-		}
-		return out
+		return Array.from(this.#tasks.values(), (task) => ({ ...task }))
 	}
 
 	get(taskId: string): BackgroundTaskInfo | undefined {
@@ -189,11 +167,8 @@ class BackgroundTaskRegistry {
 		if (task === undefined || task.status !== "running") {
 			return false
 		}
-		const timer = this.#timers.get(taskId)
-		if (timer !== undefined) {
-			clearTimeout(timer)
-			this.#timers.delete(taskId)
-		}
+		clearTimeout(this.#timers.get(taskId))
+		this.#timers.delete(taskId)
 		task.status = "killed"
 		task.completedAt = new Date().toISOString()
 		return true
@@ -219,17 +194,9 @@ class BackgroundTaskRegistry {
 	}
 
 	clearAll(): void {
-		const now = new Date().toISOString()
-		for (const task of this.#tasks.values()) {
-			if (task.status === "running") {
-				task.status = "killed"
-				task.completedAt = now
-			}
+		for (const id of this.#tasks.keys()) {
+			this.kill(id)
 		}
-		for (const timer of this.#timers.values()) {
-			clearTimeout(timer)
-		}
-		this.#timers.clear()
 		this.#tasks.clear()
 		this.#notifications.length = 0
 	}

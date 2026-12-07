@@ -5,34 +5,21 @@ interface SseEvent {
 	id?: string
 }
 
-interface ParsedSseLine {
-	field: string
-	value: string
-}
+const FRAME_SEPARATOR = /\r?\n\r?\n/u
+const SSE_LINE = /^(?<field>[^:]+)(?:: ?(?<value>.*))?$/su
 
-function parseSseLine(rawLine: string): ParsedSseLine | undefined {
-	const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine
-	if (line.length === 0 || line.startsWith(":")) {
-		return undefined
-	}
-	const colon = line.indexOf(":")
-	const field = colon === -1 ? line : line.slice(0, colon)
-	const rawValue = colon === -1 ? "" : line.slice(colon + 1)
-	const value = rawValue.startsWith(" ") ? rawValue.slice(1) : rawValue
-	return { field, value }
-}
-
-function flushBlock(lines: readonly string[]): SseEvent | undefined {
+function parseEventBlock(block: string): SseEvent | undefined {
 	const state: { event?: string; id?: string; dataLines: string[] } = { dataLines: [] }
 
-	for (const rawLine of lines) {
-		const parsed = parseSseLine(rawLine)
-		if (parsed?.field === "event") {
-			state.event = parsed.value
-		} else if (parsed?.field === "data") {
-			state.dataLines.push(parsed.value)
-		} else if (parsed?.field === "id") {
-			state.id = parsed.value
+	for (const rawLine of block.split("\n")) {
+		const groups = SSE_LINE.exec(rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine)?.groups
+		const value = groups?.value ?? ""
+		if (groups?.field === "event") {
+			state.event = value
+		} else if (groups?.field === "data") {
+			state.dataLines.push(value)
+		} else if (groups?.field === "id") {
+			state.id = value
 		}
 	}
 
@@ -41,70 +28,44 @@ function flushBlock(lines: readonly string[]): SseEvent | undefined {
 		: { event: state.event, data: state.dataLines.join("\n"), id: state.id }
 }
 
-function consumeParts(parts: readonly string[], pendingLines: string[]): SseEvent[] {
-	const emitted: SseEvent[] = []
-	for (const part of parts) {
-		const trimmed = part.endsWith("\r") ? part.slice(0, -1) : part
-		if (trimmed.length === 0) {
-			const parsed = flushBlock(pendingLines)
-			pendingLines.length = 0
-			if (parsed !== undefined) {
-				emitted.push(parsed)
-			}
-		} else {
-			pendingLines.push(trimmed)
-		}
-	}
-	return emitted
-}
-
 /**
  * Streams parsed Server-Sent Events from a Fetch `ReadableStream`.
  *
  * Handles arbitrary TCP chunk splits across multi-byte UTF-8 sequences and CRLF
- * boundaries, and always cancels/releases the stream reader in `finally` so
- * aborted turns do not leak open sockets.
+ * boundaries, and cancels the underlying stream on abort or early exit so open
+ * sockets are not leaked.
  */
-async function* parseSseStream(body: ReadableStream<Uint8Array>, signal?: AbortSignal): AsyncGenerator<SseEvent> {
-	const reader = body.getReader()
-	const decoder = new TextDecoder()
-	const pendingLines: string[] = []
+async function* parseSseStream(
+	body: ReadableStream<Uint8Array<ArrayBuffer>>,
+	signal?: AbortSignal
+): AsyncGenerator<SseEvent> {
 	let buffer = ""
-	const onAbort = () => {
-		void reader.cancel().catch(() => undefined)
-	}
-	signal?.addEventListener("abort", onAbort, { once: true })
+	const decoded = body.pipeThrough(new TextDecoderStream(), { signal })
 
 	try {
-		for (;;) {
-			const chunk = signal?.aborted === true ? { done: true as const, value: undefined } : await reader.read()
-			if (chunk.done) {
-				break
+		for await (const chunk of decoded) {
+			buffer += chunk
+			const blocks = buffer.split(FRAME_SEPARATOR)
+			buffer = blocks.pop() ?? ""
+			for (const block of blocks) {
+				const parsed = parseEventBlock(block)
+				if (parsed !== undefined) {
+					yield parsed
+				}
 			}
-			buffer += decoder.decode(chunk.value, { stream: true })
-			const parts = buffer.split("\n")
-			buffer = parts.pop() ?? ""
-			yield* consumeParts(parts, pendingLines)
 		}
+	} catch (error) {
+		if (signal?.aborted === true) {
+			return
+		}
+		throw error
+	}
 
-		if (signal?.aborted !== true) {
-			const trailing = `${buffer}${decoder.decode()}`
-			if (trailing.length > 0) {
-				pendingLines.push(trailing)
-			}
-			const finalEvent = flushBlock(pendingLines)
-			if (finalEvent !== undefined) {
-				yield finalEvent
-			}
+	if (signal?.aborted !== true && buffer.length > 0) {
+		const finalEvent = parseEventBlock(buffer)
+		if (finalEvent !== undefined) {
+			yield finalEvent
 		}
-	} finally {
-		signal?.removeEventListener("abort", onAbort)
-		try {
-			await reader.cancel()
-		} catch {
-			// Stream already closed or aborted.
-		}
-		reader.releaseLock()
 	}
 }
 

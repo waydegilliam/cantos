@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises"
 import { gzipSync, zstdCompressSync } from "node:zlib"
 
 /** Retry policy for transient HTTP failures (408, 429, 5xx, network errors). */
@@ -14,6 +15,8 @@ const DEFAULT_RETRY_POLICY: RetryPolicy = {
 	multiplier: 2,
 	maxDelayMs: 15_000
 }
+
+const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504])
 
 /**
  * Structured HTTP error surfaced when a provider rejects a request.
@@ -53,31 +56,6 @@ function parseRetryAfterMs(headers: Headers): number | undefined {
 	return Number.isFinite(timestamp) ? Math.max(0, timestamp - Date.now()) : undefined
 }
 
-function toAbortError(signal?: AbortSignal): Error {
-	return signal?.reason instanceof Error ? signal.reason : new Error("Aborted")
-}
-
-function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
-	if (ms <= 0) {
-		return Promise.resolve()
-	}
-	return new Promise((resolve, reject) => {
-		if (signal?.aborted === true) {
-			reject(toAbortError(signal))
-			return
-		}
-		const timer = setTimeout(() => {
-			signal?.removeEventListener("abort", onAbort)
-			resolve()
-		}, ms)
-		const onAbort = () => {
-			clearTimeout(timer)
-			reject(toAbortError(signal))
-		}
-		signal?.addEventListener("abort", onAbort, { once: true })
-	})
-}
-
 interface FetchWithRetryOptions {
 	url: string
 	method?: string
@@ -92,52 +70,21 @@ interface FetchWithRetryOptions {
 	fetchImpl?: typeof fetch
 }
 
-const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504])
-
-function computeBackoffMs(policy: RetryPolicy, attempt: number): number {
-	return Math.min(policy.maxDelayMs, policy.initialDelayMs * policy.multiplier ** attempt)
+function resolveRetryAfterMs(
+	headers: Headers,
+	getRetryAfterMs?: (headers: Headers) => number | undefined
+): number | undefined {
+	const custom = getRetryAfterMs?.(headers)
+	return custom !== undefined && Number.isFinite(custom) && custom >= 0 ? custom : parseRetryAfterMs(headers)
 }
 
-async function handleFailedResponse(
-	response: Response,
-	ctx: { attempt: number; policy: RetryPolicy; options: FetchWithRetryOptions }
-): Promise<void> {
-	const retryAfterMs = ctx.options.getRetryAfterMs?.(response.headers) ?? parseRetryAfterMs(response.headers)
-	const bodyText = await response.text().catch(() => "")
-	const canRetry = ctx.options.shouldRetry?.(response) ?? RETRYABLE_STATUSES.has(response.status)
-	const retryAfterTooLong = retryAfterMs !== undefined && retryAfterMs > ctx.policy.maxDelayMs
-	if (
-		!canRetry ||
-		ctx.attempt >= ctx.policy.maxRetries ||
-		ctx.options.signal?.aborted === true ||
-		retryAfterTooLong
-	) {
-		throw new HarnessHttpError(response.status, bodyText, retryAfterMs)
+function toFetchBody(body: string | Uint8Array | undefined): string | Uint8Array<ArrayBuffer> | undefined {
+	if (!ArrayBuffer.isView(body)) {
+		return body
 	}
-	await sleepWithAbort(retryAfterMs ?? computeBackoffMs(ctx.policy, ctx.attempt), ctx.options.signal)
-}
-
-async function attemptFetch(
-	doFetch: typeof fetch,
-	options: FetchWithRetryOptions,
-	ctx: { attempt: number; policy: RetryPolicy }
-): Promise<Response | undefined> {
-	const body =
-		options.body === undefined || typeof options.body === "string" ? options.body : new Uint8Array(options.body)
-	try {
-		return await doFetch(options.url, {
-			method: options.method ?? "POST",
-			headers: options.headers,
-			body,
-			signal: options.signal
-		})
-	} catch (error) {
-		if (ctx.attempt >= ctx.policy.maxRetries || options.signal?.aborted === true) {
-			throw error
-		}
-		await sleepWithAbort(computeBackoffMs(ctx.policy, ctx.attempt), options.signal)
-		return undefined
-	}
+	return body.buffer instanceof ArrayBuffer
+		? new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
+		: new Uint8Array(body)
 }
 
 /**
@@ -152,15 +99,45 @@ async function attemptFetch(
  */
 async function fetchWithRetry(options: FetchWithRetryOptions): Promise<Response> {
 	const policy: RetryPolicy = { ...DEFAULT_RETRY_POLICY, ...options.retry }
+	const maxRetries = Math.max(0, policy.maxRetries)
 	const doFetch = options.fetchImpl ?? fetch
+	const init: RequestInit = {
+		method: options.method ?? "POST",
+		headers: options.headers,
+		body: toFetchBody(options.body),
+		signal: options.signal
+	}
 
 	for (let attempt = 0; ; attempt += 1) {
-		const response = await attemptFetch(doFetch, options, { attempt, policy })
+		const backoffMs = Math.min(policy.maxDelayMs, policy.initialDelayMs * policy.multiplier ** attempt)
+		const response = await doFetch(options.url, init).catch((error: unknown) => {
+			if (attempt >= maxRetries || options.signal?.aborted === true) {
+				throw error
+			}
+		})
+
+		let delayMs = backoffMs
 		if (response !== undefined) {
 			if (response.ok) {
 				return response
 			}
-			await handleFailedResponse(response, { attempt, policy, options })
+			options.signal?.throwIfAborted()
+			const retryAfterMs = resolveRetryAfterMs(response.headers, options.getRetryAfterMs)
+			const canRetry = options.shouldRetry?.(response) ?? RETRYABLE_STATUSES.has(response.status)
+			if (
+				!canRetry ||
+				attempt >= maxRetries ||
+				(retryAfterMs !== undefined && retryAfterMs > policy.maxDelayMs)
+			) {
+				throw new HarnessHttpError(response.status, await response.text().catch(() => ""), retryAfterMs)
+			}
+			await response.body?.cancel().catch(() => undefined)
+			delayMs = retryAfterMs ?? backoffMs
+		}
+
+		options.signal?.throwIfAborted()
+		if (delayMs > 0) {
+			await delay(delayMs, undefined, { signal: options.signal })
 		}
 	}
 }
@@ -171,9 +148,8 @@ async function fetchWithRetry(options: FetchWithRetryOptions): Promise<Response>
  * Large multi-turn payloads can exceed upstream size limits or stall on slow
  * links; level 2 balances compression ratio with low CPU overhead.
  */
-function compressGzip(input: string | Uint8Array, level = 2): Uint8Array {
-	const bytes = typeof input === "string" ? Buffer.from(input, "utf8") : input
-	return new Uint8Array(gzipSync(bytes, { level }))
+function compressGzip(input: string | Uint8Array, level = 2): Uint8Array<ArrayBuffer> {
+	return gzipSync(input, { level })
 }
 
 /**
@@ -182,9 +158,8 @@ function compressGzip(input: string | Uint8Array, level = 2): Uint8Array {
  * Matches the `Content-Encoding: zstd` wire format expected by the Codex
  * ChatGPT backend for Responses API requests.
  */
-function compressZstd(input: string | Uint8Array): Uint8Array {
-	const bytes = typeof input === "string" ? Buffer.from(input, "utf8") : input
-	return new Uint8Array(zstdCompressSync(bytes))
+function compressZstd(input: string | Uint8Array): Uint8Array<ArrayBuffer> {
+	return zstdCompressSync(input)
 }
 
 export { compressGzip, compressZstd, DEFAULT_RETRY_POLICY, fetchWithRetry, HarnessHttpError, parseRetryAfterMs }

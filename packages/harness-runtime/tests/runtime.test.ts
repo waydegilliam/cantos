@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest"
 
 import type { HarnessToolEnvironment } from "@cantos/core"
 
-function streamFromChunks(chunks: readonly string[]): ReadableStream<Uint8Array> {
+function streamFromChunks(chunks: readonly string[]): ReadableStream<Uint8Array<ArrayBuffer>> {
 	const encoder = new TextEncoder()
 	return new ReadableStream({
 		start(controller) {
@@ -45,7 +45,7 @@ describe("parseSseStream", () => {
 	it("unblocks idle reads on abort without yielding truncated trailing frames", async () => {
 		const encoder = new TextEncoder()
 		const controller = new AbortController()
-		const stream = new ReadableStream<Uint8Array>({
+		const stream = new ReadableStream<Uint8Array<ArrayBuffer>>({
 			start(streamController) {
 				streamController.enqueue(encoder.encode('data: {"ok":true}\n\ndata: {"truncated":'))
 			}
@@ -160,6 +160,55 @@ describe("fetchWithRetry & compression", () => {
 		expect(parsed).toBeGreaterThan(0)
 		expect(parsed).toBeLessThanOrEqual(10_500)
 	})
+
+	it("cancels retried response bodies, ignores non-finite custom delays, and aborts cleanly during backoff", async () => {
+		let canceled = false
+		let calls = 0
+		const retryFetch: typeof fetch = () => {
+			calls += 1
+			if (calls === 1) {
+				const stream = new ReadableStream<Uint8Array<ArrayBuffer>>({
+					cancel() {
+						canceled = true
+					}
+				})
+				return Promise.resolve(new Response(stream, { status: 503, headers: { "retry-after": "0" } }))
+			}
+			return Promise.resolve(new Response("ok", { status: 200 }))
+		}
+		const ok = await fetchWithRetry({
+			url: "https://example.test/v1",
+			body: compressGzip("payload"),
+			fetchImpl: retryFetch,
+			getRetryAfterMs: () => Number.NaN,
+			retry: { maxRetries: 2, initialDelayMs: 1 }
+		})
+		expect(calls).toBe(2)
+		expect(canceled).toBe(true)
+		expect(await ok.text()).toBe("ok")
+
+		const abortDuringBackoff = new AbortController()
+		const pending = fetchWithRetry({
+			url: "https://example.test/v1",
+			signal: abortDuringBackoff.signal,
+			fetchImpl: () => Promise.resolve(new Response("busy", { status: 503 })),
+			retry: { maxRetries: 3, initialDelayMs: 60_000, maxDelayMs: 60_000 }
+		})
+		setTimeout(() => abortDuringBackoff.abort(new Error("cancelled")), 10)
+		await expect(pending).rejects.toMatchObject({ name: "AbortError" })
+
+		const abortOnResponse = new AbortController()
+		const abortedRes = fetchWithRetry({
+			url: "https://example.test/v1",
+			signal: abortOnResponse.signal,
+			fetchImpl: () => {
+				abortOnResponse.abort(new Error("stopped"))
+				return Promise.resolve(new Response("busy", { status: 503 }))
+			},
+			retry: { maxRetries: 3, initialDelayMs: 1 }
+		})
+		await expect(abortedRes).rejects.toThrow("stopped")
+	})
 })
 
 describe("OAuth PKCE & BackgroundTaskRegistry", () => {
@@ -182,6 +231,9 @@ describe("OAuth PKCE & BackgroundTaskRegistry", () => {
 		const waiting = cancelled.waitForCallback(60_000)
 		await cancelled.close()
 		await expect(waiting).rejects.toThrow(/closed/u)
+
+		const timedOut = await startLoopbackCallbackServer("/auth/callback")
+		await expect(timedOut.waitForCallback(15)).rejects.toThrow(/Timed out/u)
 	})
 
 	it("backgrounds slow commands after yieldAfterMs and records notifications", async () => {
@@ -198,6 +250,10 @@ describe("OAuth PKCE & BackgroundTaskRegistry", () => {
 			writeFile: () => Promise.resolve(),
 			listFiles: () => Promise.resolve([])
 		}
+
+		const fast = await registry.runWithYield(env, "fast-cmd", { yieldAfterMs: 500 })
+		expect(fast).toMatchObject({ completed: true, result: { stdout: "ran:fast-cmd", stderr: "", exitCode: 0 } })
+		expect(registry.drainNotifications()).toHaveLength(0)
 
 		const started = await registry.runWithYield(env, "slow-cmd", { yieldAfterMs: 5 })
 		expect(started.completed).toBe(false)
