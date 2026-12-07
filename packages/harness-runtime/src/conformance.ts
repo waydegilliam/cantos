@@ -96,24 +96,22 @@ function diffToolCatalog(
 function diffArrayField(
 	diffs: Map<string, ConformanceDiff>,
 	meta: { roundIdx: number; prefix: string; keyPrefix: string },
-	pair: { upstream: unknown; emulated: unknown }
+	pair: { upstream: readonly unknown[]; emulated: readonly unknown[] }
 ): void {
-	const upArr = Array.isArray(pair.upstream) ? pair.upstream : []
-	const emArr = Array.isArray(pair.emulated) ? pair.emulated : []
-	if (upArr.length !== emArr.length) {
+	if (pair.upstream.length !== pair.emulated.length) {
 		recordRoundDiff(
 			diffs,
 			{ roundIdx: meta.roundIdx, prefix: meta.prefix, r1Key: `${meta.keyPrefix}:count` },
-			{ upstream: upArr.length, emulated: emArr.length }
+			{ upstream: pair.upstream.length, emulated: pair.emulated.length }
 		)
 	}
-	const shared = Math.min(upArr.length, emArr.length)
+	const shared = Math.min(pair.upstream.length, pair.emulated.length)
 	for (let idx = 0; idx < shared; idx += 1) {
-		if (!deepEqual(upArr[idx], emArr[idx])) {
+		if (!deepEqual(pair.upstream[idx], pair.emulated[idx])) {
 			recordRoundDiff(
 				diffs,
 				{ roundIdx: meta.roundIdx, prefix: meta.prefix, r1Key: `${meta.keyPrefix}:${idx}` },
-				{ upstream: upArr[idx], emulated: emArr[idx] }
+				{ upstream: pair.upstream[idx], emulated: pair.emulated[idx] }
 			)
 		}
 	}
@@ -165,10 +163,16 @@ function diffRoundBodyKey(
 ): void {
 	if (ctx.key === "tools") {
 		diffToolCatalog(diffs, ctx, pair)
-	} else if (ctx.key === "system" && (Array.isArray(pair.upstream) || Array.isArray(pair.emulated))) {
-		diffArrayField(diffs, { roundIdx: ctx.roundIdx, prefix: ctx.prefix, keyPrefix: "system" }, pair)
-	} else if (ctx.key === "messages" || ctx.key === "input") {
-		diffArrayField(diffs, { roundIdx: 0, prefix: "", keyPrefix: `${ctx.key}:r${ctx.roundIdx + 1}` }, pair)
+	} else if (
+		(ctx.key === "system" || ctx.key === "messages" || ctx.key === "input") &&
+		Array.isArray(pair.upstream) &&
+		Array.isArray(pair.emulated)
+	) {
+		const meta =
+			ctx.key === "system"
+				? { roundIdx: ctx.roundIdx, prefix: ctx.prefix, keyPrefix: "system" }
+				: { roundIdx: 0, prefix: "", keyPrefix: `${ctx.key}:r${ctx.roundIdx + 1}` }
+		diffArrayField(diffs, meta, { upstream: pair.upstream, emulated: pair.emulated })
 	} else if (!deepEqual(pair.upstream, pair.emulated)) {
 		recordRoundDiff(diffs, { roundIdx: ctx.roundIdx, prefix: ctx.prefix, r1Key: `param:${ctx.key}` }, pair)
 	}

@@ -111,7 +111,11 @@ describe("conformance normalization and diffing", () => {
 		const dir = mkdtempSync(join(tmpdir(), "cantos-mise-test-"))
 		try {
 			const tomlPath = join(dir, "mise.toml")
-			writeFileSync(tomlPath, '[tools]\nclaude = "2.1.325"\n\n[tasks.test]\nrun = "echo ok"\n', "utf8")
+			writeFileSync(
+				tomlPath,
+				'# [tools]\n# claude = "0.0.0"\n\n[tools]\nclaude = "2.1.325"\n\n[tasks.test]\nrun = "echo ok"\n',
+				"utf8"
+			)
 			expect(readMiseToolVersion(tomlPath, "claude")).toBe("2.1.325")
 			expect(() => readMiseToolVersion(tomlPath, "codex")).toThrow(/not pinned/u)
 		} finally {
@@ -157,6 +161,26 @@ describe("conformance normalization and diffing", () => {
 			"tool:web_search",
 			"url:path"
 		])
+	})
+
+	it("reports diffs when system or input is non-array on one or both sides", () => {
+		const up: CapturedHttpRequest = {
+			round: 1,
+			method: "POST",
+			path: "/v1/responses",
+			headers: {},
+			body: { system: "plain prompt", input: "hello" }
+		}
+		const em: CapturedHttpRequest = {
+			round: 1,
+			method: "POST",
+			path: "/v1/responses",
+			headers: {},
+			body: { system: [], input: "world" }
+		}
+
+		const diffs = diffCapturedRequests([up], [em])
+		expect([...diffs.keys()].toSorted()).toEqual(["param:input", "param:system"])
 	})
 
 	it("responds 500 instead of hanging when a listenLocal capture handler throws", async () => {

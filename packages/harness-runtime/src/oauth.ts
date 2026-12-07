@@ -92,7 +92,7 @@ function handleOauthCallbackRequest(
 ): void {
 	const url = new URL(req.url ?? "/", "http://127.0.0.1")
 	if (url.pathname !== ctx.callbackPath) {
-		res.writeHead(404).end("Not Found")
+		res.writeHead(404, { connection: "close" }).end("Not Found")
 		return
 	}
 	const errorParam = url.searchParams.get("error")
@@ -104,7 +104,7 @@ function handleOauthCallbackRequest(
 	}
 	const code = url.searchParams.get("code")
 	if (code === null || code.length === 0) {
-		res.writeHead(400, { "content-type": "text/plain" }).end("Missing authorization code")
+		res.writeHead(400, { "content-type": "text/plain", connection: "close" }).end("Missing authorization code")
 		return
 	}
 	sendHtml(
@@ -187,6 +187,7 @@ async function startLoopbackCallbackServer(
 		deferred.reject(new Error("OAuth loopback server closed"))
 		closeState.promise ??= new Promise<void>((resolve) => {
 			server.close(() => resolve())
+			server.closeIdleConnections()
 		})
 		return closeState.promise
 	}

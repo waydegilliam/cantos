@@ -5,6 +5,7 @@ import {
 	fetchWithRetry,
 	generatePkce,
 	HarnessHttpError,
+	parseRetryAfterMs,
 	parseSseStream,
 	type SseEvent,
 	startLoopbackCallbackServer
@@ -148,6 +149,17 @@ describe("fetchWithRetry & compression", () => {
 		).rejects.toMatchObject({ status: 429, retryAfterMs: 3_600_000 })
 		expect(calls).toBe(1)
 	})
+
+	it("parses Retry-After seconds and HTTP-dates while ignoring blank headers", () => {
+		expect(parseRetryAfterMs(new Headers())).toBeUndefined()
+		expect(parseRetryAfterMs(new Headers({ "retry-after": "" }))).toBeUndefined()
+		expect(parseRetryAfterMs(new Headers({ "retry-after": "   " }))).toBeUndefined()
+		expect(parseRetryAfterMs(new Headers({ "retry-after": "2.5" }))).toBe(2500)
+		const future = new Date(Date.now() + 10_000).toUTCString()
+		const parsed = parseRetryAfterMs(new Headers({ "retry-after": future }))
+		expect(parsed).toBeGreaterThan(0)
+		expect(parsed).toBeLessThanOrEqual(10_500)
+	})
 })
 
 describe("OAuth PKCE & BackgroundTaskRegistry", () => {
@@ -157,6 +169,9 @@ describe("OAuth PKCE & BackgroundTaskRegistry", () => {
 
 		const handle = await startLoopbackCallbackServer("/auth/callback", [0])
 		const pending = handle.waitForCallback(5000)
+		const notFound = await fetch(`http://127.0.0.1:${handle.port}/favicon.ico`)
+		expect(notFound.status).toBe(404)
+		expect(notFound.headers.get("connection")).toBe("close")
 		const res = await fetch(`${handle.redirectUri}?code=abc123&state=xyz`)
 		expect(res.status).toBe(200)
 		const result = await pending
@@ -238,5 +253,17 @@ describe("OAuth PKCE & BackgroundTaskRegistry", () => {
 			setTimeout(resolve, 50)
 		})
 		expect(registry.drainNotifications()).toHaveLength(0)
+
+		const firedId = registry.scheduleTimer(0.01, "wake up")
+		const killedId = registry.scheduleTimer(60, "cancel me")
+		expect(registry.pendingCounts().scheduledWakeups).toBe(2)
+		expect(registry.kill(killedId)).toBe(true)
+		expect(registry.pendingCounts().scheduledWakeups).toBe(1)
+		await new Promise<void>((resolve) => {
+			setTimeout(resolve, 30)
+		})
+		expect(registry.get(firedId)?.status).toBe("completed")
+		expect(registry.get(killedId)?.status).toBe("killed")
+		expect(registry.drainNotifications()).toEqual([{ taskId: firedId, kind: "timer", summary: "wake up" }])
 	})
 })

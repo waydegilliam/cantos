@@ -223,7 +223,7 @@ function writeGoldenFixture(outPath: string, fixture: GoldenRequestsFixture): vo
  */
 function readMiseToolVersion(miseTomlPath: string, toolName: string): string {
 	const raw = readFileSync(miseTomlPath, "utf8")
-	const toolsSection = /\[tools\](?<section>[\s\S]*?)(?:\n\[|$)/u.exec(raw)?.groups?.section ?? ""
+	const toolsSection = /(?:^|\n)\[tools\](?<section>[\s\S]*?)(?:\n\[|$)/u.exec(raw)?.groups?.section ?? ""
 	const escaped = toolName.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`)
 	const match = new RegExp(`^\\s*["']?${escaped}["']?\\s*=\\s*["'](?<version>[^"']+)["']`, "mu").exec(toolsSection)
 	const version = match?.groups?.version

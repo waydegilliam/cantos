@@ -41,8 +41,8 @@ class HarnessHttpError extends Error {
  * into milliseconds.
  */
 function parseRetryAfterMs(headers: Headers): number | undefined {
-	const retryAfter = headers.get("retry-after")
-	if (retryAfter === null) {
+	const retryAfter = headers.get("retry-after")?.trim()
+	if (retryAfter === undefined || retryAfter.length === 0) {
 		return undefined
 	}
 	const seconds = Number(retryAfter)
