@@ -64,14 +64,12 @@ describe("parseSseStream", () => {
 })
 
 describe("fetchWithRetry & compression", () => {
-	it("retries 429 responses and compresses gzip/zstd", async () => {
+	it("retries 429 responses using standard Retry-After or getRetryAfterMs and compresses gzip/zstd", async () => {
 		let calls = 0
 		const mockFetch: typeof fetch = () => {
 			calls += 1
 			if (calls === 1) {
-				return Promise.resolve(
-					new Response("rate limited", { status: 429, headers: { "retry-after-ms": "1" } })
-				)
+				return Promise.resolve(new Response("rate limited", { status: 429, headers: { "retry-after": "0" } }))
 			}
 			return Promise.resolve(new Response("ok", { status: 200 }))
 		}
@@ -87,7 +85,7 @@ describe("fetchWithRetry & compression", () => {
 		expect(compressZstd("hello world").byteLength).toBeGreaterThan(0)
 	})
 
-	it("retries transient network errors and honors x-should-retry: false", async () => {
+	it("retries transient network errors and honors custom shouldRetry/getRetryAfterMs hooks", async () => {
 		let networkCalls = 0
 		const flakyFetch: typeof fetch = () => {
 			networkCalls += 1
@@ -113,10 +111,26 @@ describe("fetchWithRetry & compression", () => {
 			fetchWithRetry({
 				url: "https://example.test/v1",
 				fetchImpl: optOutFetch,
+				shouldRetry: (res) => (res.headers.get("x-should-retry") === "false" ? false : undefined),
 				retry: { maxRetries: 3, initialDelayMs: 1 }
 			})
 		).rejects.toBeInstanceOf(HarnessHttpError)
 		expect(optOutCalls).toBe(1)
+
+		let customDelayCalls = 0
+		const customDelayFetch: typeof fetch = () => {
+			customDelayCalls += 1
+			return Promise.resolve(new Response("slow down", { status: 429, headers: { "retry-after-ms": "500" } }))
+		}
+		await expect(
+			fetchWithRetry({
+				url: "https://example.test/v1",
+				fetchImpl: customDelayFetch,
+				getRetryAfterMs: (headers) => Number(headers.get("retry-after-ms")),
+				retry: { maxRetries: 3, initialDelayMs: 1, maxDelayMs: 100 }
+			})
+		).rejects.toMatchObject({ status: 429, retryAfterMs: 500 })
+		expect(customDelayCalls).toBe(1)
 	})
 
 	it("fails fast when Retry-After exceeds maxDelayMs", async () => {

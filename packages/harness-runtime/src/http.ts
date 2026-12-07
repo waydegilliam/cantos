@@ -1,6 +1,6 @@
 import { gzipSync, zstdCompressSync } from "node:zlib"
 
-/** Retry policy for transient HTTP failures (429, 529, 5xx, network errors). */
+/** Retry policy for transient HTTP failures (408, 429, 5xx, network errors). */
 interface RetryPolicy {
 	maxRetries: number
 	initialDelayMs: number
@@ -57,27 +57,15 @@ function parseRetryAfterHeader(retryAfter: string | null): number | undefined {
 }
 
 /**
- * Parses provider retry-delay headers into milliseconds.
- *
- * Prefers Anthropic's `retry-after-ms` header over standard `retry-after`
- * (delta-seconds or HTTP-date) so backoff respects sub-second rate-limit hints
- * instead of hammering the upstream API or oversleeping.
+ * Parses the standard HTTP `Retry-After` header (delta-seconds or HTTP-date)
+ * into milliseconds.
  */
 function parseRetryAfterMs(headers: Headers): number | undefined {
-	const msValue = parseNonNegativeNumber(headers.get("retry-after-ms"))
-	return msValue === undefined ? parseRetryAfterHeader(headers.get("retry-after")) : Math.round(msValue)
+	return parseRetryAfterHeader(headers.get("retry-after"))
 }
 
 function isRetryableStatus(status: number): boolean {
-	return (
-		status === 408 ||
-		status === 429 ||
-		status === 500 ||
-		status === 502 ||
-		status === 503 ||
-		status === 504 ||
-		status === 529
-	)
+	return status === 408 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504
 }
 
 function toAbortError(signal?: AbortSignal): Error {
@@ -112,6 +100,10 @@ interface FetchWithRetryOptions {
 	body?: string | Uint8Array
 	signal?: AbortSignal
 	retry?: Partial<RetryPolicy>
+	/** Provider-specific override for retry delay; falls back to standard `Retry-After` when `undefined`. */
+	getRetryAfterMs?: (headers: Headers) => number | undefined
+	/** Provider-specific override for retry eligibility; falls back to standard retryable HTTP statuses when `undefined`. */
+	shouldRetry?: (response: Response) => boolean | undefined
 	fetchImpl?: typeof fetch
 }
 
@@ -122,12 +114,16 @@ function buildRequestBody(body: string | Uint8Array | undefined): string | Uint8
 	return typeof body === "string" ? body : new Uint8Array(body)
 }
 
-function canRetryResponse(response: Response): boolean {
-	const shouldRetryHeader = response.headers.get("x-should-retry")
-	if (shouldRetryHeader === "false") {
-		return false
-	}
-	return shouldRetryHeader === "true" || isRetryableStatus(response.status)
+function canRetryResponse(response: Response, shouldRetry?: (response: Response) => boolean | undefined): boolean {
+	const override = shouldRetry?.(response)
+	return override ?? isRetryableStatus(response.status)
+}
+
+function resolveRetryAfterMs(
+	headers: Headers,
+	getRetryAfterMs?: (headers: Headers) => number | undefined
+): number | undefined {
+	return getRetryAfterMs?.(headers) ?? parseRetryAfterMs(headers)
 }
 
 function computeBackoffMs(policy: RetryPolicy, attempt: number): number {
@@ -136,20 +132,20 @@ function computeBackoffMs(policy: RetryPolicy, attempt: number): number {
 
 async function handleFailedResponse(
 	response: Response,
-	ctx: { attempt: number; policy: RetryPolicy; signal?: AbortSignal }
+	ctx: { attempt: number; policy: RetryPolicy; options: FetchWithRetryOptions }
 ): Promise<void> {
-	const retryAfterMs = parseRetryAfterMs(response.headers)
+	const retryAfterMs = resolveRetryAfterMs(response.headers, ctx.options.getRetryAfterMs)
 	const bodyText = await response.text().catch(() => "")
 	const retryAfterTooLong = retryAfterMs !== undefined && retryAfterMs > ctx.policy.maxDelayMs
 	if (
-		!canRetryResponse(response) ||
+		!canRetryResponse(response, ctx.options.shouldRetry) ||
 		ctx.attempt >= ctx.policy.maxRetries ||
-		ctx.signal?.aborted === true ||
+		ctx.options.signal?.aborted === true ||
 		retryAfterTooLong
 	) {
 		throw new HarnessHttpError(response.status, bodyText, retryAfterMs)
 	}
-	await sleepWithAbort(retryAfterMs ?? computeBackoffMs(ctx.policy, ctx.attempt), ctx.signal)
+	await sleepWithAbort(retryAfterMs ?? computeBackoffMs(ctx.policy, ctx.attempt), ctx.options.signal)
 }
 
 async function attemptFetch(
@@ -174,11 +170,12 @@ async function attemptFetch(
 }
 
 /**
- * Sends an HTTP request with retry and backoff for transient provider failures.
+ * Sends an HTTP request with retry and backoff for transient failures.
  *
- * Upstream inference APIs routinely return 429, 529 (overloaded), 5xx, or drop
- * connections mid-session; retrying here with `x-should-retry` and `Retry-After`
- * handling prevents mid-turn aborts while respecting explicit server opt-outs.
+ * Retries standard transient statuses (408, 429, 5xx) and network errors using
+ * `Retry-After` or exponential backoff. Provider-specific retry headers (such as
+ * `retry-after-ms` or `x-should-retry`) can be plugged in via `getRetryAfterMs`
+ * and `shouldRetry`.
  *
  * @throws {HarnessHttpError} When retries are exhausted or the status is non-retryable.
  */
@@ -192,7 +189,7 @@ async function fetchWithRetry(options: FetchWithRetryOptions): Promise<Response>
 			if (response.ok) {
 				return response
 			}
-			await handleFailedResponse(response, { attempt, policy, signal: options.signal })
+			await handleFailedResponse(response, { attempt, policy, options })
 		}
 	}
 }
