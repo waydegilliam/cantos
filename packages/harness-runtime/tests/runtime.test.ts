@@ -6,14 +6,9 @@ import {
 	generatePkce,
 	HarnessHttpError,
 	parseSseStream,
-	readJsonFile,
-	SingleFlight,
-	startLoopbackCallbackServer,
-	writePrivateJsonFile
+	type SseEvent,
+	startLoopbackCallbackServer
 } from "#/index.ts"
-import { mkdtempSync, rmSync, statSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 
 import type { HarnessToolEnvironment } from "@cantos/core"
@@ -44,6 +39,27 @@ describe("parseSseStream", () => {
 			{ event: "message_start", data: '{"a":1}', id: undefined },
 			{ event: undefined, data: "line1\nline2", id: "42" }
 		])
+	})
+
+	it("unblocks idle reads on abort without yielding truncated trailing frames", async () => {
+		const encoder = new TextEncoder()
+		const controller = new AbortController()
+		const stream = new ReadableStream<Uint8Array>({
+			start(streamController) {
+				streamController.enqueue(encoder.encode('data: {"ok":true}\n\ndata: {"truncated":'))
+			}
+		})
+
+		const events: SseEvent[] = []
+		const consume = (async () => {
+			for await (const event of parseSseStream(stream, controller.signal)) {
+				events.push(event)
+				controller.abort()
+			}
+		})()
+
+		await consume
+		expect(events).toEqual([{ event: undefined, data: '{"ok":true}', id: undefined }])
 	})
 })
 
@@ -102,31 +118,28 @@ describe("fetchWithRetry & compression", () => {
 		).rejects.toBeInstanceOf(HarnessHttpError)
 		expect(optOutCalls).toBe(1)
 	})
+
+	it("fails fast when Retry-After exceeds maxDelayMs", async () => {
+		let calls = 0
+		const longRetryFetch: typeof fetch = () => {
+			calls += 1
+			return Promise.resolve(new Response("quota exhausted", { status: 429, headers: { "retry-after": "3600" } }))
+		}
+		await expect(
+			fetchWithRetry({
+				url: "https://example.test/v1",
+				fetchImpl: longRetryFetch,
+				retry: { maxRetries: 3, initialDelayMs: 1, maxDelayMs: 100 }
+			})
+		).rejects.toMatchObject({ status: 429, retryAfterMs: 3_600_000 })
+		expect(calls).toBe(1)
+	})
 })
 
-describe("OAuth PKCE, SingleFlight & BackgroundTaskRegistry", () => {
-	it("generates S256 PKCE pairs, deduplicates refreshes, and accepts loopback callbacks", async () => {
+describe("OAuth PKCE & BackgroundTaskRegistry", () => {
+	it("generates S256 PKCE pairs, accepts loopback callbacks, and unblocks waitForCallback on close", async () => {
 		const pkce = generatePkce()
 		expect(pkce.verifier.length).toBeGreaterThan(20)
-
-		const flight = new SingleFlight<number>()
-		let runs = 0
-		const [first, second] = await Promise.all([
-			flight.run("refresh", async () => {
-				runs += 1
-				await new Promise<void>((resolve) => {
-					setTimeout(resolve, 10)
-				})
-				return 99
-			}),
-			flight.run("refresh", () => {
-				runs += 1
-				return Promise.resolve(100)
-			})
-		])
-		expect(runs).toBe(1)
-		expect(first).toBe(99)
-		expect(second).toBe(99)
 
 		const handle = await startLoopbackCallbackServer("/auth/callback", [0])
 		const pending = handle.waitForCallback(5000)
@@ -135,6 +148,11 @@ describe("OAuth PKCE, SingleFlight & BackgroundTaskRegistry", () => {
 		const result = await pending
 		expect(result.code).toBe("abc123")
 		expect(result.state).toBe("xyz")
+
+		const cancelled = await startLoopbackCallbackServer("/auth/callback", [0])
+		const waiting = cancelled.waitForCallback(60_000)
+		await cancelled.close()
+		await expect(waiting).rejects.toThrow(/closed/u)
 	})
 
 	it("backgrounds slow commands after yieldAfterMs and records notifications", async () => {
@@ -174,17 +192,6 @@ describe("OAuth PKCE, SingleFlight & BackgroundTaskRegistry", () => {
 		expect(html).toContain("&lt;script&gt;xss&lt;/script&gt;")
 		await expect(handle.waitForCallback(1000)).rejects.toThrow(/OAuth login rejected/u)
 
-		const dir = mkdtempSync(join(tmpdir(), "cantos-runtime-test-"))
-		try {
-			const filePath = join(dir, "creds.json")
-			expect(await readJsonFile(filePath)).toBeUndefined()
-			await writePrivateJsonFile(filePath, { token: "secret" })
-			expect(await readJsonFile(filePath)).toEqual({ token: "secret" })
-			expect(statSync(filePath).mode & 0o777).toBe(0o600)
-		} finally {
-			rmSync(dir, { recursive: true, force: true })
-		}
-
 		const registry = new BackgroundTaskRegistry()
 		const env: HarnessToolEnvironment = {
 			rootDir: "/tmp",
@@ -200,10 +207,22 @@ describe("OAuth PKCE, SingleFlight & BackgroundTaskRegistry", () => {
 		}
 		const started = await registry.runWithYield(env, "kill-me", { forceBackground: true })
 		expect(registry.kill(started.taskId)).toBe(true)
+		expect(registry.kill(started.taskId)).toBe(false)
 		await new Promise<void>((resolve) => {
 			setTimeout(resolve, 50)
 		})
 		expect(registry.get(started.taskId)?.status).toBe("killed")
+		expect(registry.drainNotifications()).toHaveLength(0)
+
+		const finished = await registry.runWithYield(env, "quick")
+		expect(registry.kill(finished.taskId)).toBe(false)
+		expect(registry.get(finished.taskId)?.status).toBe("completed")
+
+		await registry.runWithYield(env, "cleared-in-flight", { forceBackground: true })
+		registry.clearAll()
+		await new Promise<void>((resolve) => {
+			setTimeout(resolve, 50)
+		})
 		expect(registry.drainNotifications()).toHaveLength(0)
 	})
 })

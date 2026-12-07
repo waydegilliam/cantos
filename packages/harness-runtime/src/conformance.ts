@@ -33,51 +33,88 @@ function deepEqual(left: unknown, right: unknown): boolean {
 	return false
 }
 
+function resolveToolKey(entry: Record<string, unknown>, idx: number): string {
+	if (typeof entry.name === "string") {
+		return entry.name
+	}
+	return typeof entry.type === "string" ? entry.type : `#${idx}`
+}
+
 function indexToolsByName(raw: unknown): Map<string, Record<string, unknown>> {
 	const map = new Map<string, Record<string, unknown>>()
 	if (!Array.isArray(raw)) {
 		return map
 	}
-	for (const entry of raw) {
-		if (isPlainRecord(entry) && typeof entry.name === "string") {
-			map.set(entry.name, entry)
+	for (const [idx, entry] of raw.entries()) {
+		if (isPlainRecord(entry)) {
+			map.set(resolveToolKey(entry, idx), entry)
 		}
 	}
 	return map
 }
 
-function diffToolCatalog(diffs: Map<string, ConformanceDiff>, upstreamRaw: unknown, emulatedRaw: unknown): void {
-	const upTools = indexToolsByName(upstreamRaw)
-	const emTools = indexToolsByName(emulatedRaw)
+function recordRoundDiff(
+	diffs: Map<string, ConformanceDiff>,
+	meta: { roundIdx: number; prefix: string; r1Key: string },
+	pair: { upstream: unknown; emulated: unknown }
+): void {
+	if (!isSameAsRoundOne(diffs, meta, pair)) {
+		const key = `${meta.prefix}${meta.r1Key}`
+		diffs.set(key, { key, upstream: pair.upstream, emulated: pair.emulated })
+	}
+}
+
+function diffToolCatalog(
+	diffs: Map<string, ConformanceDiff>,
+	ctx: { roundIdx: number; prefix: string },
+	pair: { upstream: unknown; emulated: unknown }
+): void {
+	const upTools = indexToolsByName(pair.upstream)
+	const emTools = indexToolsByName(pair.emulated)
 	for (const name of [...new Set([...upTools.keys(), ...emTools.keys()])].toSorted()) {
 		const up = upTools.get(name)
 		const em = emTools.get(name)
 		if (up === undefined || em === undefined) {
-			diffs.set(`tool:${name}`, {
-				key: `tool:${name}`,
-				upstream: up === undefined ? undefined : "<present>",
-				emulated: em === undefined ? undefined : "<present>"
-			})
+			recordRoundDiff(
+				diffs,
+				{ roundIdx: ctx.roundIdx, prefix: ctx.prefix, r1Key: `tool:${name}` },
+				{
+					upstream: up === undefined ? undefined : "<present>",
+					emulated: em === undefined ? undefined : "<present>"
+				}
+			)
 		} else if (!deepEqual(up, em)) {
-			diffs.set(`tool:${name}:schema`, { key: `tool:${name}:schema`, upstream: up, emulated: em })
+			recordRoundDiff(
+				diffs,
+				{ roundIdx: ctx.roundIdx, prefix: ctx.prefix, r1Key: `tool:${name}:schema` },
+				{ upstream: up, emulated: em }
+			)
 		}
 	}
 }
 
 function diffArrayField(
 	diffs: Map<string, ConformanceDiff>,
-	keyPrefix: string,
+	meta: { roundIdx: number; prefix: string; keyPrefix: string },
 	pair: { upstream: unknown; emulated: unknown }
 ): void {
 	const upArr = Array.isArray(pair.upstream) ? pair.upstream : []
 	const emArr = Array.isArray(pair.emulated) ? pair.emulated : []
 	if (upArr.length !== emArr.length) {
-		diffs.set(`${keyPrefix}:count`, { key: `${keyPrefix}:count`, upstream: upArr.length, emulated: emArr.length })
+		recordRoundDiff(
+			diffs,
+			{ roundIdx: meta.roundIdx, prefix: meta.prefix, r1Key: `${meta.keyPrefix}:count` },
+			{ upstream: upArr.length, emulated: emArr.length }
+		)
 	}
 	const shared = Math.min(upArr.length, emArr.length)
 	for (let idx = 0; idx < shared; idx += 1) {
 		if (!deepEqual(upArr[idx], emArr[idx])) {
-			diffs.set(`${keyPrefix}:${idx}`, { key: `${keyPrefix}:${idx}`, upstream: upArr[idx], emulated: emArr[idx] })
+			recordRoundDiff(
+				diffs,
+				{ roundIdx: meta.roundIdx, prefix: meta.prefix, r1Key: `${meta.keyPrefix}:${idx}` },
+				{ upstream: upArr[idx], emulated: emArr[idx] }
+			)
 		}
 	}
 }
@@ -127,24 +164,13 @@ function diffRoundBodyKey(
 	pair: { upstream: unknown; emulated: unknown }
 ): void {
 	if (ctx.key === "tools") {
-		if (ctx.roundIdx === 0) {
-			diffToolCatalog(diffs, pair.upstream, pair.emulated)
-		}
+		diffToolCatalog(diffs, ctx, pair)
 	} else if (ctx.key === "system" && (Array.isArray(pair.upstream) || Array.isArray(pair.emulated))) {
-		if (ctx.roundIdx === 0) {
-			diffArrayField(diffs, "system", pair)
-		}
+		diffArrayField(diffs, { roundIdx: ctx.roundIdx, prefix: ctx.prefix, keyPrefix: "system" }, pair)
 	} else if (ctx.key === "messages" || ctx.key === "input") {
-		diffArrayField(diffs, `${ctx.key}:r${ctx.roundIdx + 1}`, pair)
-	} else if (
-		!deepEqual(pair.upstream, pair.emulated) &&
-		!isSameAsRoundOne(diffs, { roundIdx: ctx.roundIdx, r1Key: `param:${ctx.key}` }, pair)
-	) {
-		diffs.set(`${ctx.prefix}param:${ctx.key}`, {
-			key: `${ctx.prefix}param:${ctx.key}`,
-			upstream: pair.upstream,
-			emulated: pair.emulated
-		})
+		diffArrayField(diffs, { roundIdx: 0, prefix: "", keyPrefix: `${ctx.key}:r${ctx.roundIdx + 1}` }, pair)
+	} else if (!deepEqual(pair.upstream, pair.emulated)) {
+		recordRoundDiff(diffs, { roundIdx: ctx.roundIdx, prefix: ctx.prefix, r1Key: `param:${ctx.key}` }, pair)
 	}
 }
 
@@ -155,18 +181,18 @@ function diffSingleRound(
 ): void {
 	const prefix = ctx.roundIdx === 0 ? "" : `r${ctx.roundIdx + 1}:`
 	if (pair.upstream.method !== pair.emulated.method) {
-		diffs.set(`${prefix}url:method`, {
-			key: `${prefix}url:method`,
-			upstream: pair.upstream.method,
-			emulated: pair.emulated.method
-		})
+		recordRoundDiff(
+			diffs,
+			{ roundIdx: ctx.roundIdx, prefix, r1Key: "url:method" },
+			{ upstream: pair.upstream.method, emulated: pair.emulated.method }
+		)
 	}
 	if (pair.upstream.path !== pair.emulated.path) {
-		diffs.set(`${prefix}url:path`, {
-			key: `${prefix}url:path`,
-			upstream: pair.upstream.path,
-			emulated: pair.emulated.path
-		})
+		recordRoundDiff(
+			diffs,
+			{ roundIdx: ctx.roundIdx, prefix, r1Key: "url:path" },
+			{ upstream: pair.upstream.path, emulated: pair.emulated.path }
+		)
 	}
 	diffRoundHeaders(
 		diffs,

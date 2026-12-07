@@ -74,6 +74,17 @@ function splitBufferLines(state: { buffer: string }, text: string): string[] {
 	return parts
 }
 
+function attachAbortCancel(reader: ReadableStreamDefaultReader<Uint8Array>, signal?: AbortSignal): () => void {
+	if (signal === undefined) {
+		return () => undefined
+	}
+	const onAbort = () => {
+		void reader.cancel().catch(() => undefined)
+	}
+	signal.addEventListener("abort", onAbort, { once: true })
+	return () => signal.removeEventListener("abort", onAbort)
+}
+
 async function* readSseChunks(
 	reader: ReadableStreamDefaultReader<Uint8Array>,
 	pendingLines: string[],
@@ -90,7 +101,7 @@ async function* readSseChunks(
 		yield* consumeParts(splitBufferLines(state, decoder.decode(chunk.value, { stream: true })), pendingLines)
 	}
 
-	const trailing = `${state.buffer}${decoder.decode()}`
+	const trailing = signal?.aborted === true ? "" : `${state.buffer}${decoder.decode()}`
 	if (trailing.length > 0) {
 		pendingLines.push(trailing)
 	}
@@ -106,14 +117,16 @@ async function* readSseChunks(
 async function* parseSseStream(body: ReadableStream<Uint8Array>, signal?: AbortSignal): AsyncGenerator<SseEvent> {
 	const reader = body.getReader()
 	const pendingLines: string[] = []
+	const detachAbort = attachAbortCancel(reader, signal)
 
 	try {
 		yield* readSseChunks(reader, pendingLines, signal)
-		const finalEvent = flushBlock(pendingLines)
+		const finalEvent = signal?.aborted === true ? undefined : flushBlock(pendingLines)
 		if (finalEvent !== undefined) {
 			yield finalEvent
 		}
 	} finally {
+		detachAbort()
 		await safeReleaseReader(reader)
 	}
 }

@@ -140,7 +140,13 @@ async function handleFailedResponse(
 ): Promise<void> {
 	const retryAfterMs = parseRetryAfterMs(response.headers)
 	const bodyText = await response.text().catch(() => "")
-	if (!canRetryResponse(response) || ctx.attempt >= ctx.policy.maxRetries || ctx.signal?.aborted === true) {
+	const retryAfterTooLong = retryAfterMs !== undefined && retryAfterMs > ctx.policy.maxDelayMs
+	if (
+		!canRetryResponse(response) ||
+		ctx.attempt >= ctx.policy.maxRetries ||
+		ctx.signal?.aborted === true ||
+		retryAfterTooLong
+	) {
 		throw new HarnessHttpError(response.status, bodyText, retryAfterMs)
 	}
 	await sleepWithAbort(retryAfterMs ?? computeBackoffMs(ctx.policy, ctx.attempt), ctx.signal)

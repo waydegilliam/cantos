@@ -1,7 +1,5 @@
 import { createHash, randomBytes } from "node:crypto"
-import { chmod, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
-import { dirname, join } from "node:path"
 
 /** PKCE S256 verifier, challenge, and state tuple for OAuth 2.0 login flows. */
 interface PkcePair {
@@ -22,70 +20,6 @@ function generatePkce(): PkcePair {
 	const challenge = createHash("sha256").update(verifier).digest("base64url")
 	const state = randomBytes(24).toString("base64url")
 	return { verifier, challenge, state }
-}
-
-/**
- * Deduplicates concurrent async operations by key so only one runs at a time.
- *
- * Used to serialize OAuth token refreshes per account: provider refresh tokens
- * are often single-use/rotating, so two parallel turns refreshing the same
- * account simultaneously would invalidate each other and force re-login.
- */
-class SingleFlight<TValue> {
-	readonly #inFlight = new Map<string, Promise<TValue>>()
-
-	run(key: string, task: () => Promise<TValue>): Promise<TValue> {
-		const existing = this.#inFlight.get(key)
-		if (existing !== undefined) {
-			return existing
-		}
-		const promise = task().finally(() => {
-			this.#inFlight.delete(key)
-		})
-		this.#inFlight.set(key, promise)
-		return promise
-	}
-}
-
-/**
- * Atomically writes a JSON file with `0o600` POSIX permissions.
- *
- * Writes to a sibling temp file, locks down permissions, then renames into
- * place so a crash mid-write never corrupts stored credentials and tokens are
- * never briefly world-readable on disk.
- */
-async function writePrivateJsonFile(filePath: string, value: unknown): Promise<void> {
-	const dir = dirname(filePath)
-	await mkdir(dir, { recursive: true })
-	const tmpPath = join(dir, `.${randomBytes(8).toString("hex")}.tmp`)
-	const payload = `${JSON.stringify(value, undefined, 2)}\n`
-	try {
-		await writeFile(tmpPath, payload, { mode: 0o600, encoding: "utf8" })
-		await chmod(tmpPath, 0o600)
-		await rename(tmpPath, filePath)
-	} catch (error) {
-		await unlink(tmpPath).catch(() => undefined)
-		throw error
-	}
-}
-
-/**
- * Reads and parses a JSON file, returning `undefined` when the file does not exist.
- *
- * Treats `ENOENT` as an uninitialized state rather than an error so callers can
- * check optional credential/cache files without racy `existsSync` pre-checks.
- */
-async function readJsonFile(filePath: string): Promise<unknown> {
-	try {
-		const raw = await readFile(filePath, "utf8")
-		const parsed: unknown = JSON.parse(raw)
-		return parsed
-	} catch (error) {
-		if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
-			return undefined
-		}
-		throw error
-	}
 }
 
 interface LoopbackCallbackResult {
@@ -143,7 +77,7 @@ function escapeHtml(raw: string): string {
 }
 
 function sendHtml(res: ServerResponse, status: number, html: string): void {
-	res.writeHead(status, { "content-type": "text/html; charset=utf-8" })
+	res.writeHead(status, { "content-type": "text/html; charset=utf-8", connection: "close" })
 	res.end(html)
 }
 
@@ -258,10 +192,14 @@ async function startLoopbackCallbackServer(
 	})
 
 	const boundPort = await bindFirstAvailablePort(server, preferredPorts)
-	const close = () =>
-		new Promise<void>((resolve) => {
+	const closeState: { promise?: Promise<void> } = {}
+	const close = (): Promise<void> => {
+		deferred.reject(new Error("OAuth loopback server closed"))
+		closeState.promise ??= new Promise<void>((resolve) => {
 			server.close(() => resolve())
 		})
+		return closeState.promise
+	}
 
 	return {
 		port: boundPort,
@@ -271,5 +209,5 @@ async function startLoopbackCallbackServer(
 	}
 }
 
-export { generatePkce, readJsonFile, SingleFlight, startLoopbackCallbackServer, writePrivateJsonFile }
+export { generatePkce, startLoopbackCallbackServer }
 export type { LoopbackCallbackResult, LoopbackServerHandle, PkcePair }

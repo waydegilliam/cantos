@@ -66,12 +66,18 @@ function decodeJsonRequestBody(
 }
 
 function replacePathTokens(value: string, opts: NormalizeRequestOptions): string {
-	let out = value
+	const replacements: [string, string][] = []
 	if (opts.cwd !== undefined && opts.cwd.length > 0) {
-		out = out.split(opts.cwd).join("<cwd>").split(opts.cwd.replaceAll("/", "-")).join("<cwd-slug>")
+		replacements.push([opts.cwd, "<cwd>"], [opts.cwd.replaceAll("/", "-"), "<cwd-slug>"])
 	}
 	if (opts.configDir !== undefined && opts.configDir.length > 0) {
-		out = out.split(opts.configDir).join("<config-dir>")
+		replacements.push([opts.configDir, "<config-dir>"])
+	}
+	// Replace longer paths first so a nested configDir under cwd is not shadowed by <cwd>.
+	replacements.sort(([left], [right]) => right.length - left.length)
+	let out = value
+	for (const [token, placeholder] of replacements) {
+		out = out.split(token).join(placeholder)
 	}
 	return out
 }

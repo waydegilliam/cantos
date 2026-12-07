@@ -200,7 +200,7 @@ class BackgroundTaskRegistry {
 	 */
 	kill(taskId: string): boolean {
 		const task = this.#tasks.get(taskId)
-		if (task === undefined) {
+		if (task === undefined || task.status !== "running") {
 			return false
 		}
 		const timer = this.#timers.get(taskId)
@@ -233,6 +233,13 @@ class BackgroundTaskRegistry {
 	}
 
 	clearAll(): void {
+		const now = new Date().toISOString()
+		for (const task of this.#tasks.values()) {
+			if (task.status === "running") {
+				task.status = "killed"
+				task.completedAt = now
+			}
+		}
 		for (const timer of this.#timers.values()) {
 			clearTimeout(timer)
 		}

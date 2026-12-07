@@ -111,10 +111,27 @@ async function listenLocal(handler: (req: IncomingMessage, res: ServerResponse) 
 	port: number
 }> {
 	const server = createServer((req, res) => {
-		void handler(req, res)
+		void handler(req, res).catch((error: unknown) => {
+			if (!res.headersSent) {
+				res.writeHead(500, { "content-type": "text/plain" })
+			}
+			if (!res.writableEnded) {
+				res.end(error instanceof Error ? error.message : String(error))
+			}
+		})
 	})
-	await new Promise<void>((resolveListen) => {
-		server.listen(0, "127.0.0.1", resolveListen)
+	await new Promise<void>((resolveListen, rejectListen) => {
+		const onError = (error: Error) => {
+			server.off("listening", onListening)
+			rejectListen(error)
+		}
+		const onListening = () => {
+			server.off("error", onError)
+			resolveListen()
+		}
+		server.once("error", onError)
+		server.once("listening", onListening)
+		server.listen(0, "127.0.0.1")
 	})
 	const address = server.address()
 	if (address === null || typeof address === "string") {
