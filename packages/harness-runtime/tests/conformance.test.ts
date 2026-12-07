@@ -1,13 +1,13 @@
 import {
 	assertConformance,
 	type CapturedHttpRequest,
-	compressGzip,
 	decodeJsonRequestBody,
 	diffCapturedRequests,
 	listenLocal,
 	normalizeCapturedRequest,
 	readMiseToolVersion
-} from "#/index.ts"
+} from "#/conformance/index.ts"
+import { compressGzip } from "#/http.ts"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"

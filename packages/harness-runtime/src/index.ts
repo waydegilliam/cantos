@@ -8,14 +8,8 @@ export {
 	assertConformance,
 	decodeJsonRequestBody,
 	diffCapturedRequests,
-	normalizeCapturedRequest,
-	type CapturedHttpRequest,
-	type ConformanceDiff,
-	type DiffRequestsOptions,
-	type NormalizeRequestOptions
-} from "./conformance.ts"
-export {
 	listenLocal,
+	normalizeCapturedRequest,
 	readCliVersion,
 	readMiseToolVersion,
 	recordCapturedRequest,
@@ -23,8 +17,12 @@ export {
 	runWithCaptureDirs,
 	writeGoldenFixture,
 	writeSseResponse,
-	type GoldenRequestsFixture
-} from "./conformance-capture.ts"
+	type CapturedHttpRequest,
+	type ConformanceDiff,
+	type DiffRequestsOptions,
+	type GoldenRequestsFixture,
+	type NormalizeRequestOptions
+} from "./conformance/index.ts"
 export {
 	compressGzip,
 	compressZstd,

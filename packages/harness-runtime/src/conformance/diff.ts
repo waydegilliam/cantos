@@ -1,4 +1,4 @@
-import { type CapturedHttpRequest, isPlainRecord } from "./conformance-normalize.ts"
+import { type CapturedHttpRequest, isPlainRecord } from "./normalize.ts"
 
 /** A single structural divergence between an upstream golden request and an emulated request. */
 interface ConformanceDiff {
@@ -292,7 +292,5 @@ function assertConformance(
 	}
 }
 
-export { decodeJsonRequestBody, normalizeCapturedRequest } from "./conformance-normalize.ts"
-export type { CapturedHttpRequest, NormalizeRequestOptions } from "./conformance-normalize.ts"
 export { assertConformance, diffCapturedRequests }
 export type { ConformanceDiff, DiffRequestsOptions }

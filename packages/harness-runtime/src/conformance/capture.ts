@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
-import { type CapturedHttpRequest, decodeJsonRequestBody, normalizeCapturedRequest } from "./conformance-normalize.ts"
+import { type CapturedHttpRequest, decodeJsonRequestBody, normalizeCapturedRequest } from "./normalize.ts"
 
 /** Golden upstream capture document written to a harness package's `upstream/golden-requests.json`. */
 interface GoldenRequestsFixture {
