@@ -159,16 +159,17 @@ function matchesAt(
 	return pattern.every((pat, patIdx) => opts.eq(lines[opts.start + patIdx] ?? "", pat))
 }
 
+const LINE_MATCHERS: readonly ((left: string, right: string) => boolean)[] = [
+	(left, right) => left === right,
+	(left, right) => left.trimEnd() === right.trimEnd(),
+	(left, right) => left.trim() === right.trim()
+]
+
 function seekSequence(lines: readonly string[], pattern: readonly string[], startIndex: number): number {
 	if (pattern.length === 0) {
 		return startIndex
 	}
-	const matchers: ((left: string, right: string) => boolean)[] = [
-		(left, right) => left === right,
-		(left, right) => left.trimEnd() === right.trimEnd(),
-		(left, right) => left.trim() === right.trim()
-	]
-	for (const eq of matchers) {
+	for (const eq of LINE_MATCHERS) {
 		for (let lineIdx = startIndex; lineIdx <= lines.length - pattern.length; lineIdx += 1) {
 			if (matchesAt(lines, pattern, { start: lineIdx, eq })) {
 				return lineIdx

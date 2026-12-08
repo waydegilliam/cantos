@@ -14,6 +14,15 @@ function loadPromptFile(fileName: string): string {
 	return content
 }
 
+const MODEL_PROMPT_FILES: Record<string, string> = {
+	"gpt-6.2-sol": "sol-6.2.md",
+	"gpt-6.2-astra": "sol-6.2.md",
+	"gpt-6.1-sol": "sol.md",
+	"gpt-6.1-terra": "sol.md",
+	"gpt-6-astra": "astra.md",
+	"gpt-6-luna": "luna.md"
+}
+
 /**
  * Resolves the pinned Codex base instruction prompt for a given model slug.
  *
@@ -22,20 +31,7 @@ function loadPromptFile(fileName: string): string {
  * `codex-unknown-model.md` so unrecognized slugs still get valid instructions.
  */
 function loadCodexInstructions(model: string): string {
-	const slug = model.toLowerCase()
-	if (slug === "gpt-6.2-sol" || slug === "gpt-6.2-astra") {
-		return loadPromptFile("sol-6.2.md")
-	}
-	if (slug === "gpt-6.1-sol" || slug === "gpt-6.1-terra") {
-		return loadPromptFile("sol.md")
-	}
-	if (slug === "gpt-6-astra") {
-		return loadPromptFile("astra.md")
-	}
-	if (slug === "gpt-6-luna") {
-		return loadPromptFile("luna.md")
-	}
-	return loadPromptFile("codex-unknown-model.md")
+	return loadPromptFile(MODEL_PROMPT_FILES[model.toLowerCase()] ?? "codex-unknown-model.md")
 }
 
 /**

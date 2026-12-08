@@ -45,10 +45,9 @@ function handleMetadataEvent(state: CodexAccumulatorState, headers: Record<strin
 	if (headers === undefined) {
 		return
 	}
-	for (const [key, value] of Object.entries(headers)) {
-		if (key.toLowerCase() === TURN_STATE_HEADER) {
-			state.turnState = value
-		}
+	const turnState = new Headers(headers).get(TURN_STATE_HEADER)
+	if (turnState !== null) {
+		state.turnState = turnState
 	}
 }
 

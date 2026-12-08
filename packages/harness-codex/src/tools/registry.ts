@@ -1,14 +1,13 @@
 import type { CodexToolDef } from "#/client/responses.ts"
 import { executeApplyPatch } from "#/tools/apply-patch.ts"
 import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { join, resolve } from "node:path"
 import { z } from "zod"
 
 import type { HarnessToolEnvironment } from "@cantos/core"
 import type { BackgroundTaskRegistry } from "@cantos/harness-runtime"
 
-const APPLY_PATCH_LARK_PATH = fileURLToPath(new URL("../../tools/apply_patch.lark", import.meta.url))
+const APPLY_PATCH_LARK_PATH = join(import.meta.dirname, "../../tools/apply_patch.lark")
 const grammarCache: { value?: string } = {}
 const JsonRecordSchema = z.record(z.string(), z.unknown())
 

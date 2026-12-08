@@ -17,6 +17,7 @@
 	"tool:update_goal": "codex-cli 0.169.0 goal-tracking tool; not implemented in Cantos.",
 	"tool:update_plan": "Cantos exposes update_plan (no-op stub) for explicit task plans; codex-cli 0.169.0 uses goal tools instead.",
 	"tool:view_image:schema": "Cantos exposes a minimal view_image schema (path only, currently stubbed) without codex-cli's extended description.",
+	"tool:web_search": "codex-cli 0.169.0 hosted web_search tool; not enabled in Cantos.",
 	"tool:write_stdin:schema": "Cantos exposes core write_stdin parameters (session_id, chars, yield_time_ms) without max_output_tokens.",
 	"input:r1:count": "codex-cli prepends 2 developer messages (base instructions + <skills_instructions>) before <environment_context> and user input; Cantos sends instructions at top-level and omits skills discovery.",
 	"input:r1:0": "codex-cli input[0] is the developer base-instructions message; Cantos input[0] is <environment_context>.",

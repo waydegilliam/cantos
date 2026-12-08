@@ -155,34 +155,34 @@ function wireWebSocketLifecycle(
 		ctx.reject(ctx.signal?.reason instanceof Error ? ctx.signal.reason : new Error("Aborted"))
 	}
 	ctx.signal?.addEventListener("abort", onAbort, { once: true })
-	const cleanup = () => ctx.signal?.removeEventListener("abort", onAbort)
+	const settle = (finish: () => void) => {
+		ctx.signal?.removeEventListener("abort", onAbort)
+		finish()
+	}
 
 	socket.addEventListener("open", () => socket.send(JSON.stringify(ctx.payload)))
 	socket.addEventListener("message", (msg) => {
 		try {
 			const raw = typeof msg.data === "string" ? msg.data : String(msg.data)
 			if (ctx.acc.handleRawJson(raw)) {
-				cleanup()
 				socket.close()
-				ctx.resolve(ctx.acc.result())
+				settle(() => ctx.resolve(ctx.acc.result()))
 			}
 		} catch (error) {
-			cleanup()
 			socket.close()
-			ctx.reject(error instanceof Error ? error : new Error(String(error)))
+			settle(() => ctx.reject(error instanceof Error ? error : new Error(String(error))))
 		}
 	})
-	socket.addEventListener("error", () => {
-		cleanup()
-		ctx.reject(new Error("Codex Responses WebSocket transport error"))
-	})
-	socket.addEventListener("close", () => {
-		cleanup()
-		ctx.resolve(ctx.acc.result())
-	})
+	socket.addEventListener("error", () =>
+		settle(() => ctx.reject(new Error("Codex Responses WebSocket transport error")))
+	)
+	socket.addEventListener("close", () => settle(() => ctx.resolve(ctx.acc.result())))
 }
 
 function streamViaWebSocket(options: SendCodexResponseOptions): Promise<CodexResponseResult> {
+	if (options.signal?.aborted === true) {
+		return Promise.reject(options.signal.reason instanceof Error ? options.signal.reason : new Error("Aborted"))
+	}
 	const wsUrl = `${options.auth.baseUrl.replace(/^http/u, "ws")}/responses`
 	const headers: Record<string, string> = {
 		...buildCodexHeaders(options),
@@ -199,7 +199,7 @@ function streamViaWebSocket(options: SendCodexResponseOptions): Promise<CodexRes
 }
 
 async function consumeCodexSse(
-	body: ReadableStream<Uint8Array>,
+	body: ReadableStream<Uint8Array<ArrayBuffer>>,
 	opts: { headerTurnState?: string; signal?: AbortSignal; callbacks?: CodexStreamCallbacks }
 ): Promise<CodexResponseResult> {
 	const acc = createEventAccumulator(opts.callbacks)
