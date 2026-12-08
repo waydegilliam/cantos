@@ -2,7 +2,7 @@ import { CLAUDE_CODE_VERSION } from "#/client/subscription-wire.ts"
 import { z } from "zod"
 
 import type { ProviderAccountCredential } from "@cantos/core"
-import { generatePkce } from "@cantos/harness-runtime"
+import { generatePkce, postOauthToken } from "@cantos/harness-runtime"
 
 const CLAUDE_BETA_FEATURES = [
 	"claude-code-20250219",
@@ -79,21 +79,14 @@ function startClaudeSubscriptionLogin(): { authorizeUrl: string; verifier: strin
 	return { authorizeUrl: url.toString(), verifier: pkce.verifier, state: pkce.state }
 }
 
-async function postOauthToken(
-	payload: Record<string, string>,
+async function requestClaudeOauthToken(
+	params: Record<string, string>,
 	errorPrefix: string,
-	doFetch: typeof fetch
+	fetchImpl: typeof fetch
 ): Promise<ClaudeOauthTokenResult> {
-	const response = await doFetch(OAUTH_TOKEN_URL, {
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify(payload)
-	})
-	if (!response.ok) {
-		const detail = await response.text().catch(() => "")
-		throw new Error(`${errorPrefix} (${response.status}): ${detail}`)
-	}
-	const parsed = ClaudeTokenResponse.parse(await response.json())
+	const parsed = ClaudeTokenResponse.parse(
+		await postOauthToken({ url: OAUTH_TOKEN_URL, encoding: "json", params, errorPrefix, fetchImpl })
+	)
 	return {
 		accessToken: parsed.access_token,
 		refreshToken: parsed.refresh_token,
@@ -114,7 +107,7 @@ function completeClaudeSubscriptionLogin(opts: {
 	verifier: string
 	state: string
 }): Promise<ClaudeOauthTokenResult> {
-	return postOauthToken(
+	return requestClaudeOauthToken(
 		{
 			grant_type: "authorization_code",
 			code: opts.code.trim().replace(/#.*$/u, ""),
@@ -155,7 +148,7 @@ async function resolveClaudeCredential(
 	let { accessToken } = credential
 	const expiresAt = credential.expiresAt ?? Number.POSITIVE_INFINITY
 	if (expiresAt <= Date.now() + REFRESH_MARGIN_MS && credential.refreshToken !== undefined) {
-		const refreshed = await postOauthToken(
+		const refreshed = await requestClaudeOauthToken(
 			{
 				grant_type: "refresh_token",
 				refresh_token: credential.refreshToken,

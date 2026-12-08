@@ -1,4 +1,5 @@
 import { createClaudeHarnessAdapter } from "#/adapter.ts"
+import { resolveClaudeCredential } from "#/client/auth.ts"
 import { canonicalStringify, CLAUDE_IDENTITY, encodeSubscriptionWireBody } from "#/client/subscription-wire.ts"
 import { xxh64 } from "#/client/xxh64.ts"
 import { getNativeClaudeTools } from "#/tools/registry.ts"
@@ -208,5 +209,25 @@ describe("createClaudeHarnessAdapter", () => {
 		)
 		expect(completed?.status).toBe("completed")
 		expect(completed?.usage).toMatchObject({ input_tokens: 240, output_tokens: 35, cached_tokens: 20 })
+	})
+
+	it("uses hardened OAuth token refresh (redirect: error and secret redaction)", async () => {
+		const captured: { init?: RequestInit } = {}
+		const mockRefreshFail: typeof fetch = (_input, init) => {
+			captured.init = init
+			return Promise.resolve(new Response("bad refresh_token=rt-claude-secret", { status: 400 }))
+		}
+		await expect(
+			resolveClaudeCredential(
+				{
+					type: "oauth",
+					accessToken: "expired",
+					refreshToken: "rt-claude-secret",
+					expiresAt: Date.now() - 1000
+				},
+				mockRefreshFail
+			)
+		).rejects.toThrow("Claude OAuth token refresh failed (400): bad refresh_token=[REDACTED]")
+		expect(captured.init?.redirect).toBe("error")
 	})
 })
