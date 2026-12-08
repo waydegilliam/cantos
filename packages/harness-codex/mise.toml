@@ -1,0 +1,15 @@
+[tools]
+codex = "0.169.0"
+
+[tasks.conformance]
+description = "Run offline Codex CLI conformance tests"
+run = "pnpm exec vitest run --config ../../.config/vitest/vitest.config.ts --project harness-codex tests/conformance.test.ts"
+
+[tasks."conformance:live"]
+description = "Run live Codex CLI conformance tests against the Mise-pinned codex CLI"
+env = { CANTOS_LIVE_UPSTREAM = "1" }
+run = "pnpm exec vitest run --config ../../.config/vitest/vitest.config.ts --project harness-codex tests/conformance.test.ts"
+
+[tasks.capture]
+description = "Re-capture upstream/golden-requests.json from the Mise-pinned codex CLI"
+run = "node scripts/capture-upstream.ts"
