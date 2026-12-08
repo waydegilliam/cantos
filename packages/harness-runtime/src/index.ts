@@ -1,9 +1,4 @@
-export {
-	BackgroundTaskRegistry,
-	type BackgroundNotification,
-	type BackgroundTaskInfo,
-	type StartCommandResult
-} from "./background-tasks.ts"
+export { BackgroundTaskRegistry } from "./background-tasks.ts"
 export {
 	assertConformance,
 	decodeJsonRequestBody,
@@ -18,26 +13,8 @@ export {
 	writeGoldenFixture,
 	writeSseResponse,
 	type CapturedHttpRequest,
-	type ConformanceDiff,
-	type DiffRequestsOptions,
-	type GoldenRequestsFixture,
-	type NormalizeRequestOptions
+	type GoldenRequestsFixture
 } from "./conformance/index.ts"
-export {
-	compressGzip,
-	compressZstd,
-	DEFAULT_RETRY_POLICY,
-	fetchWithRetry,
-	HarnessHttpError,
-	parseRetryAfterMs,
-	type FetchWithRetryOptions,
-	type RetryPolicy
-} from "./http.ts"
-export {
-	generatePkce,
-	startLoopbackCallbackServer,
-	type LoopbackCallbackResult,
-	type LoopbackServerHandle,
-	type PkcePair
-} from "./oauth.ts"
-export { parseSseStream, type SseEvent } from "./sse.ts"
+export { compressGzip, compressZstd, fetchWithRetry, type RetryPolicy } from "./http.ts"
+export { generatePkce, startLoopbackCallbackServer } from "./oauth.ts"
+export { parseSseStream } from "./sse.ts"

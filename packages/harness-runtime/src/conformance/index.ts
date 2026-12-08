@@ -9,10 +9,5 @@ export {
 	writeSseResponse,
 	type GoldenRequestsFixture
 } from "./capture.ts"
-export { assertConformance, diffCapturedRequests, type ConformanceDiff, type DiffRequestsOptions } from "./diff.ts"
-export {
-	decodeJsonRequestBody,
-	normalizeCapturedRequest,
-	type CapturedHttpRequest,
-	type NormalizeRequestOptions
-} from "./normalize.ts"
+export { assertConformance, diffCapturedRequests } from "./diff.ts"
+export { decodeJsonRequestBody, normalizeCapturedRequest, type CapturedHttpRequest } from "./normalize.ts"

@@ -9,11 +9,6 @@ interface ConformanceDiff {
 	emulated: unknown
 }
 
-/** Options controlling request diffing granularity. */
-interface DiffRequestsOptions {
-	ignoreHeaders?: readonly string[]
-}
-
 function sortedUnion(left: Iterable<string>, right: Iterable<string>): string[] {
 	return [...new Set([...left, ...right])].toSorted()
 }
@@ -120,13 +115,13 @@ function diffArrayField(
 
 function diffRoundHeaders(
 	diffs: Map<string, ConformanceDiff>,
-	ctx: { roundIdx: number; prefix: string; ignored: ReadonlySet<string> },
+	ctx: { roundIdx: number; prefix: string },
 	pair: { upstream: Record<string, string>; emulated: Record<string, string> }
 ): void {
 	for (const name of sortedUnion(Object.keys(pair.upstream), Object.keys(pair.emulated))) {
 		const upVal = pair.upstream[name]
 		const emVal = pair.emulated[name]
-		if (!ctx.ignored.has(name) && upVal !== emVal) {
+		if (upVal !== emVal) {
 			recordRoundDiff(
 				diffs,
 				{ roundIdx: ctx.roundIdx, prefix: ctx.prefix, r1Key: `header:${name}` },
@@ -160,33 +155,29 @@ function diffRoundBodyKey(
 
 function diffSingleRound(
 	diffs: Map<string, ConformanceDiff>,
-	ctx: { roundIdx: number; ignored: ReadonlySet<string> },
+	roundIdx: number,
 	pair: { upstream: CapturedHttpRequest; emulated: CapturedHttpRequest }
 ): void {
-	const prefix = ctx.roundIdx === 0 ? "" : `r${ctx.roundIdx + 1}:`
+	const prefix = roundIdx === 0 ? "" : `r${roundIdx + 1}:`
 	if (pair.upstream.method !== pair.emulated.method) {
 		recordRoundDiff(
 			diffs,
-			{ roundIdx: ctx.roundIdx, prefix, r1Key: "url:method" },
+			{ roundIdx, prefix, r1Key: "url:method" },
 			{ upstream: pair.upstream.method, emulated: pair.emulated.method }
 		)
 	}
 	if (pair.upstream.path !== pair.emulated.path) {
 		recordRoundDiff(
 			diffs,
-			{ roundIdx: ctx.roundIdx, prefix, r1Key: "url:path" },
+			{ roundIdx, prefix, r1Key: "url:path" },
 			{ upstream: pair.upstream.path, emulated: pair.emulated.path }
 		)
 	}
-	diffRoundHeaders(
-		diffs,
-		{ roundIdx: ctx.roundIdx, prefix, ignored: ctx.ignored },
-		{ upstream: pair.upstream.headers, emulated: pair.emulated.headers }
-	)
+	diffRoundHeaders(diffs, { roundIdx, prefix }, { upstream: pair.upstream.headers, emulated: pair.emulated.headers })
 	for (const key of sortedUnion(Object.keys(pair.upstream.body), Object.keys(pair.emulated.body))) {
 		diffRoundBodyKey(
 			diffs,
-			{ roundIdx: ctx.roundIdx, prefix, key },
+			{ roundIdx, prefix, key },
 			{ upstream: pair.upstream.body[key], emulated: pair.emulated.body[key] }
 		)
 	}
@@ -201,11 +192,9 @@ function diffSingleRound(
  */
 function diffCapturedRequests(
 	upstream: readonly CapturedHttpRequest[],
-	emulated: readonly CapturedHttpRequest[],
-	opts: DiffRequestsOptions = {}
+	emulated: readonly CapturedHttpRequest[]
 ): Map<string, ConformanceDiff> {
 	const diffs = new Map<string, ConformanceDiff>()
-	const ignored = new Set((opts.ignoreHeaders ?? []).map((header) => header.toLowerCase()))
 	if (upstream.length !== emulated.length) {
 		diffs.set("rounds:count", { key: "rounds:count", upstream: upstream.length, emulated: emulated.length })
 	}
@@ -213,7 +202,7 @@ function diffCapturedRequests(
 		const up = upstream[roundIdx]
 		const em = emulated[roundIdx]
 		if (up !== undefined && em !== undefined) {
-			diffSingleRound(diffs, { roundIdx, ignored }, { upstream: up, emulated: em })
+			diffSingleRound(diffs, roundIdx, { upstream: up, emulated: em })
 		}
 	}
 	return diffs
@@ -266,4 +255,4 @@ function assertConformance(
 }
 
 export { assertConformance, diffCapturedRequests }
-export type { ConformanceDiff, DiffRequestsOptions }
+export type { ConformanceDiff }

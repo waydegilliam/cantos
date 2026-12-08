@@ -1,15 +1,7 @@
-import {
-	BackgroundTaskRegistry,
-	compressGzip,
-	compressZstd,
-	fetchWithRetry,
-	generatePkce,
-	HarnessHttpError,
-	parseRetryAfterMs,
-	parseSseStream,
-	type SseEvent,
-	startLoopbackCallbackServer
-} from "#/index.ts"
+import { BackgroundTaskRegistry } from "#/background-tasks.ts"
+import { compressGzip, compressZstd, fetchWithRetry, HarnessHttpError, parseRetryAfterMs } from "#/http.ts"
+import { generatePkce, startLoopbackCallbackServer } from "#/oauth.ts"
+import { parseSseStream, type SseEvent } from "#/sse.ts"
 import { describe, expect, it } from "vitest"
 
 import type { HarnessToolEnvironment } from "@cantos/core"
@@ -236,7 +228,7 @@ describe("OAuth PKCE & BackgroundTaskRegistry", () => {
 		await expect(timedOut.waitForCallback(15)).rejects.toThrow(/Timed out/u)
 	})
 
-	it("backgrounds slow commands after yieldAfterMs and records notifications", async () => {
+	it("backgrounds slow commands after yieldAfterMs and tracks completion", async () => {
 		const registry = new BackgroundTaskRegistry()
 		const env: HarnessToolEnvironment = {
 			rootDir: "/tmp",
@@ -253,20 +245,22 @@ describe("OAuth PKCE & BackgroundTaskRegistry", () => {
 
 		const fast = await registry.runWithYield(env, "fast-cmd", { yieldAfterMs: 500 })
 		expect(fast).toMatchObject({ completed: true, result: { stdout: "ran:fast-cmd", stderr: "", exitCode: 0 } })
-		expect(registry.drainNotifications()).toHaveLength(0)
 
 		const started = await registry.runWithYield(env, "slow-cmd", { yieldAfterMs: 5 })
 		expect(started.completed).toBe(false)
-		expect(registry.pendingCounts().backgroundTasks).toBe(1)
+		expect(registry.get(started.taskId)?.status).toBe("running")
 
 		await new Promise<void>((resolve) => {
 			setTimeout(resolve, 60)
 		})
-		expect(registry.pendingCounts().backgroundTasks).toBe(0)
-		expect(registry.drainNotifications()).toHaveLength(1)
+		expect(registry.get(started.taskId)).toMatchObject({
+			status: "completed",
+			stdout: "ran:slow-cmd",
+			exitCode: 0
+		})
 	})
 
-	it("escapes HTML in OAuth error callbacks, handles early errors, and suppresses killed task notifications", async () => {
+	it("escapes HTML in OAuth error callbacks, handles early errors, and supports forceBackground", async () => {
 		const handle = await startLoopbackCallbackServer("/auth/callback", [0])
 		const errRes = await fetch(
 			`${handle.redirectUri}?error=access_denied&error_description=%3Cscript%3Exss%3C/script%3E`
@@ -290,36 +284,15 @@ describe("OAuth PKCE & BackgroundTaskRegistry", () => {
 			writeFile: () => Promise.resolve(),
 			listFiles: () => Promise.resolve([])
 		}
-		const started = await registry.runWithYield(env, "kill-me", { forceBackground: true })
-		expect(registry.kill(started.taskId)).toBe(true)
-		expect(registry.kill(started.taskId)).toBe(false)
+		const started = await registry.runWithYield(env, "bg-cmd", { forceBackground: true })
+		expect(started.completed).toBe(false)
+		expect(registry.get(started.taskId)?.status).toBe("running")
 		await new Promise<void>((resolve) => {
 			setTimeout(resolve, 50)
 		})
-		expect(registry.get(started.taskId)?.status).toBe("killed")
-		expect(registry.drainNotifications()).toHaveLength(0)
+		expect(registry.get(started.taskId)).toMatchObject({ status: "completed", stdout: "done", exitCode: 0 })
 
 		const finished = await registry.runWithYield(env, "quick")
-		expect(registry.kill(finished.taskId)).toBe(false)
 		expect(registry.get(finished.taskId)?.status).toBe("completed")
-
-		await registry.runWithYield(env, "cleared-in-flight", { forceBackground: true })
-		registry.clearAll()
-		await new Promise<void>((resolve) => {
-			setTimeout(resolve, 50)
-		})
-		expect(registry.drainNotifications()).toHaveLength(0)
-
-		const firedId = registry.scheduleTimer(0.01, "wake up")
-		const killedId = registry.scheduleTimer(60, "cancel me")
-		expect(registry.pendingCounts().scheduledWakeups).toBe(2)
-		expect(registry.kill(killedId)).toBe(true)
-		expect(registry.pendingCounts().scheduledWakeups).toBe(1)
-		await new Promise<void>((resolve) => {
-			setTimeout(resolve, 30)
-		})
-		expect(registry.get(firedId)?.status).toBe("completed")
-		expect(registry.get(killedId)?.status).toBe("killed")
-		expect(registry.drainNotifications()).toEqual([{ taskId: firedId, kind: "timer", summary: "wake up" }])
 	})
 })

@@ -14,7 +14,6 @@ interface NormalizeRequestOptions {
 	cwd?: string
 	configDir?: string
 	today?: string
-	extraIgnoredHeaders?: readonly string[]
 }
 
 const TRANSPORT_NOISE_HEADERS = new Set([
@@ -126,14 +125,10 @@ function normalizeHeaders(
 	rawHeaders: Readonly<Record<string, string>>,
 	opts: NormalizeRequestOptions
 ): Record<string, string> {
-	const ignored = new Set([
-		...TRANSPORT_NOISE_HEADERS,
-		...(opts.extraIgnoredHeaders ?? []).map((header) => header.toLowerCase())
-	])
 	const entries: [string, string][] = []
 	for (const [rawKey, rawValue] of Object.entries(rawHeaders)) {
 		const key = rawKey.toLowerCase()
-		if (!ignored.has(key)) {
+		if (!TRANSPORT_NOISE_HEADERS.has(key)) {
 			entries.push([key, normalizeHeaderValue(key, rawValue, opts)])
 		}
 	}

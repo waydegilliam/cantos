@@ -29,7 +29,6 @@ function generatePkce(): PkcePair {
 interface LoopbackCallbackResult {
 	code: string
 	state: string | null
-	url: URL
 }
 
 interface LoopbackServerHandle {
@@ -115,7 +114,7 @@ function handleOauthCallbackRequest(
 		body: "<html><body><h1>Login complete</h1><p>You can close this tab and return to Cantos.</p></body></html>",
 		contentType: HTML_CONTENT_TYPE
 	})
-	ctx.resolve({ code, state: url.searchParams.get("state"), url })
+	ctx.resolve({ code, state: url.searchParams.get("state") })
 }
 
 /**

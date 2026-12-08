@@ -162,5 +162,5 @@ function compressZstd(input: string | Uint8Array): Uint8Array<ArrayBuffer> {
 	return zstdCompressSync(input)
 }
 
-export { compressGzip, compressZstd, DEFAULT_RETRY_POLICY, fetchWithRetry, HarnessHttpError, parseRetryAfterMs }
+export { compressGzip, compressZstd, fetchWithRetry, HarnessHttpError, parseRetryAfterMs }
 export type { FetchWithRetryOptions, RetryPolicy }
