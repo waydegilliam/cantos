@@ -17,4 +17,4 @@ function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
 	})
 }
 
-export { loadSettings, Settings }
+export { loadSettings }

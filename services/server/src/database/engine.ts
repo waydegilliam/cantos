@@ -7,7 +7,6 @@ import { Pool } from "pg"
 type CantosDatabase = NodePgDatabase<typeof databaseSchema>
 
 interface DatabaseEngine {
-	pool: Pool
 	db: CantosDatabase
 	close: () => Promise<void>
 }
@@ -17,7 +16,6 @@ function createDatabaseEngine(databaseUrl: string): DatabaseEngine {
 	const pool = new Pool({ connectionString: databaseUrl })
 	const db = drizzle(pool, { schema: databaseSchema })
 	return {
-		pool,
 		db,
 		async close() {
 			await pool.end()
@@ -32,4 +30,4 @@ async function ensureDatabaseSchema(db: CantosDatabase): Promise<void> {
 }
 
 export { createDatabaseEngine, ensureDatabaseSchema }
-export type { CantosDatabase, DatabaseEngine }
+export type { CantosDatabase }

@@ -186,4 +186,3 @@ function createResponsesRoutes(deps: ResponsesRouteDeps): Hono {
 }
 
 export { createResponsesRoutes }
-export type { ResponsesRouteDeps }
