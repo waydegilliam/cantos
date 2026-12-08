@@ -11,5 +11,5 @@
 		"types": ["node"]
 	},
 	"references": [],
-	"include": [".config/oxlint/**/*.ts", ".config/vitest/**/*.ts"]
+	"include": [".config/vitest/**/*.ts"]
 }
