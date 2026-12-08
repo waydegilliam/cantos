@@ -130,49 +130,6 @@ async function handleStartOauth(ctx: Context, deps: AccountsContext): Promise<Re
 	return ctx.json(await startCodexFlow(flowId, parsed.data.label ?? "Codex OAuth", deps))
 }
 
-async function finalizeClaudeOauth(
-	flow: PendingClaudeFlow,
-	input: { code: string; label?: string },
-	deps: AccountsContext
-): Promise<ProviderAccount> {
-	const tokens = await completeClaudeSubscriptionLogin({
-		code: input.code,
-		verifier: flow.verifier,
-		state: flow.state,
-		fetchImpl: deps.fetchImpl
-	})
-	const account = await deps.store.createAccount({
-		provider: "claude",
-		authType: "oauth",
-		label: input.label ?? flow.label,
-		credentials: {
-			type: "oauth",
-			accessToken: tokens.accessToken,
-			refreshToken: tokens.refreshToken,
-			expiresAt: tokens.expiresAt
-		}
-	})
-	flow.status = "completed"
-	flow.account = account
-	return account
-}
-
-async function runClaudeOauthCompletion(
-	ctx: Context,
-	req: { flow: PendingClaudeFlow; input: { code: string; label?: string } },
-	deps: AccountsContext
-): Promise<Response> {
-	try {
-		const account = await finalizeClaudeOauth(req.flow, req.input, deps)
-		return ctx.json({ account }, 201)
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error)
-		req.flow.status = "failed"
-		req.flow.error = message
-		return ctx.json({ error: message }, 400)
-	}
-}
-
 async function handleCompleteOauth(ctx: Context, deps: AccountsContext): Promise<Response> {
 	const parsed = CompleteOauth.safeParse(await ctx.req.json().catch(() => undefined))
 	if (!parsed.success) {
@@ -182,7 +139,33 @@ async function handleCompleteOauth(ctx: Context, deps: AccountsContext): Promise
 	if (flow?.provider !== "claude") {
 		return ctx.json({ error: "Unknown or non-Claude OAuth flow" }, 404)
 	}
-	return runClaudeOauthCompletion(ctx, { flow, input: parsed.data }, deps)
+	try {
+		const tokens = await completeClaudeSubscriptionLogin({
+			code: parsed.data.code,
+			verifier: flow.verifier,
+			state: flow.state,
+			fetchImpl: deps.fetchImpl
+		})
+		const account = await deps.store.createAccount({
+			provider: "claude",
+			authType: "oauth",
+			label: parsed.data.label ?? flow.label,
+			credentials: {
+				type: "oauth",
+				accessToken: tokens.accessToken,
+				refreshToken: tokens.refreshToken,
+				expiresAt: tokens.expiresAt
+			}
+		})
+		flow.status = "completed"
+		flow.account = account
+		return ctx.json({ account }, 201)
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error)
+		flow.status = "failed"
+		flow.error = message
+		return ctx.json({ error: message }, 400)
+	}
 }
 
 /** Registers /api/accounts routes for multi-account Claude & Codex OAuth + API-key management. */
@@ -195,12 +178,13 @@ function createAccountsRoutes(store: CantosStore, fetchImpl: typeof fetch = fetc
 	router.post("/oauth/start", (ctx) => handleStartOauth(ctx, deps))
 	router.post("/oauth/complete", (ctx) => handleCompleteOauth(ctx, deps))
 	router.get("/oauth/:flowId", (ctx) => {
-		const flow = deps.flows.get(ctx.req.param("flowId"))
+		const flowId = ctx.req.param("flowId")
+		const flow = deps.flows.get(flowId)
 		if (flow === undefined) {
 			return ctx.json({ error: "OAuth flow not found" }, 404)
 		}
 		return ctx.json({
-			flowId: ctx.req.param("flowId"),
+			flowId,
 			provider: flow.provider,
 			mode: flow.mode,
 			status: flow.status,

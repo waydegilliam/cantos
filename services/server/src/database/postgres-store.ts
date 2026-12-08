@@ -191,16 +191,13 @@ class PostgresStore implements CantosStore {
 			.select({ maxSeq: sql<number>`coalesce(max(${conversationItemsTable.seq}), -1)` })
 			.from(conversationItemsTable)
 			.where(eq(conversationItemsTable.conversationId, conversationId))
-		let nextSeq = (maxRows[0]?.maxSeq ?? -1) + 1
-
-		const values = items.map((item) => {
-			const seq = nextSeq
-			nextSeq += 1
+		const baseSeq = (maxRows[0]?.maxSeq ?? -1) + 1
+		const values = items.map((item, idx) => {
 			const provider = "provider" in item ? item.provider : undefined
 			return {
 				id: item.id,
 				conversationId,
-				seq,
+				seq: baseSeq + idx,
 				type: item.type,
 				provider: provider?.type,
 				accountId: provider?.account_id,
