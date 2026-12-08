@@ -1,0 +1,4 @@
+packages/harness-claude/prompts/**
+packages/harness-claude/tools/**
+packages/harness-codex/prompts/**
+packages/harness-codex/tools/**

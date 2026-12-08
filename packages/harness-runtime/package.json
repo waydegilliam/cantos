@@ -1,0 +1,20 @@
+{
+	"name": "@cantos/harness-runtime",
+	"private": true,
+	"type": "module",
+	"imports": {
+		"#/*": "./src/*"
+	},
+	"exports": {
+		".": {
+			"types": "./src/index.ts",
+			"default": "./src/index.ts"
+		}
+	},
+	"dependencies": {
+		"@cantos/core": "workspace:*"
+	},
+	"devDependencies": {
+		"@types/node": "catalog:dev"
+	}
+}
