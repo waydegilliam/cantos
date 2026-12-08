@@ -1,4 +1,5 @@
 import type { AccountRecord, CantosStore } from "#/database/store.ts"
+import { parseJsonBody } from "#/routes/parse-json.ts"
 import { type Context, Hono } from "hono"
 import { streamSSE } from "hono/streaming"
 import { randomUUID } from "node:crypto"
@@ -127,9 +128,9 @@ async function handleCreateResponse(
 	deps: ResponsesRouteDeps,
 	activeRuns: Map<string, AbortController>
 ): Promise<Response> {
-	const parsed = ResponseCreateRequest.safeParse(await ctx.req.json().catch(() => undefined))
-	if (!parsed.success) {
-		return ctx.json({ error: parsed.error.message }, 400)
+	const parsed = await parseJsonBody(ctx, ResponseCreateRequest)
+	if (!parsed.ok) {
+		return parsed.response
 	}
 	const targets = await resolveResponseTargets(deps.store, parsed.data)
 	if (!targets.ok) {

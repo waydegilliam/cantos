@@ -1,4 +1,5 @@
 import type { CantosStore } from "#/database/store.ts"
+import { parseJsonBody } from "#/routes/parse-json.ts"
 import { type Context, Hono } from "hono"
 import { z } from "zod"
 
@@ -15,10 +16,9 @@ const AppendItems = z.object({
 })
 
 async function handleCreateConversation(ctx: Context, store: CantosStore): Promise<Response> {
-	const rawBody: unknown = await ctx.req.json().catch(() => ({}))
-	const parsed = ConversationCreateRequest.safeParse(rawBody)
-	if (!parsed.success) {
-		return ctx.json({ error: parsed.error.message }, 400)
+	const parsed = await parseJsonBody(ctx, ConversationCreateRequest, {})
+	if (!parsed.ok) {
+		return parsed.response
 	}
 	const conversation = await store.createConversation({
 		title: parsed.data.title,
@@ -30,9 +30,9 @@ async function handleCreateConversation(ctx: Context, store: CantosStore): Promi
 }
 
 async function handleUpdateConversation(ctx: Context, id: string, store: CantosStore): Promise<Response> {
-	const parsed = UpdateConversation.safeParse(await ctx.req.json().catch(() => undefined))
-	if (!parsed.success) {
-		return ctx.json({ error: parsed.error.message }, 400)
+	const parsed = await parseJsonBody(ctx, UpdateConversation)
+	if (!parsed.ok) {
+		return parsed.response
 	}
 	const updated = await store.updateConversation(id, {
 		title: parsed.data.title,
@@ -47,9 +47,9 @@ async function handleAppendItems(ctx: Context, id: string, store: CantosStore): 
 	if (conversation === undefined) {
 		return ctx.json({ error: "Conversation not found" }, 404)
 	}
-	const parsed = AppendItems.safeParse(await ctx.req.json().catch(() => undefined))
-	if (!parsed.success) {
-		return ctx.json({ error: parsed.error.message }, 400)
+	const parsed = await parseJsonBody(ctx, AppendItems)
+	if (!parsed.ok) {
+		return parsed.response
 	}
 	const appended = await store.appendItems(conversation.id, parsed.data.items)
 	return ctx.json({ object: "list", data: appended }, 201)

@@ -1,4 +1,5 @@
 import type { CantosStore } from "#/database/store.ts"
+import { parseJsonBody } from "#/routes/parse-json.ts"
 import { type Context, Hono } from "hono"
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
@@ -53,9 +54,9 @@ interface AccountsContext {
 }
 
 async function handleConnectApiKey(ctx: Context, store: CantosStore): Promise<Response> {
-	const parsed = ConnectApiKey.safeParse(await ctx.req.json().catch(() => undefined))
-	if (!parsed.success) {
-		return ctx.json({ error: parsed.error.message }, 400)
+	const parsed = await parseJsonBody(ctx, ConnectApiKey)
+	if (!parsed.ok) {
+		return parsed.response
 	}
 	const account = await store.createAccount({
 		provider: parsed.data.provider,
@@ -107,9 +108,9 @@ async function startCodexFlow(
 }
 
 async function handleStartOauth(ctx: Context, deps: AccountsContext): Promise<Response> {
-	const parsed = StartOauth.safeParse(await ctx.req.json().catch(() => undefined))
-	if (!parsed.success) {
-		return ctx.json({ error: parsed.error.message }, 400)
+	const parsed = await parseJsonBody(ctx, StartOauth)
+	if (!parsed.ok) {
+		return parsed.response
 	}
 	const flowId = `oauth_${randomUUID()}`
 	if (parsed.data.provider === "claude") {
@@ -128,9 +129,9 @@ async function handleStartOauth(ctx: Context, deps: AccountsContext): Promise<Re
 }
 
 async function handleCompleteOauth(ctx: Context, deps: AccountsContext): Promise<Response> {
-	const parsed = CompleteOauth.safeParse(await ctx.req.json().catch(() => undefined))
-	if (!parsed.success) {
-		return ctx.json({ error: parsed.error.message }, 400)
+	const parsed = await parseJsonBody(ctx, CompleteOauth)
+	if (!parsed.ok) {
+		return parsed.response
 	}
 	const flow = deps.flows.get(parsed.data.flowId)
 	if (flow?.provider !== "claude") {
