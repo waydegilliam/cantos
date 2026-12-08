@@ -124,4 +124,3 @@ function ChatThread({ items }: ChatThreadProps) {
 }
 
 export { ChatThread }
-export type { ChatThreadProps }

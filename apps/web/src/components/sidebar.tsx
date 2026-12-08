@@ -93,4 +93,3 @@ function Sidebar(props: SidebarProps) {
 }
 
 export { Sidebar }
-export type { SidebarProps }
