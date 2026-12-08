@@ -34,8 +34,7 @@ describe("Claude upstream artifact integrity", () => {
 			JSON.parse(readFileSync(join(PKG_ROOT, "prompts/upstream.json"), "utf8"))
 		)
 		for (const artifact of manifest.artifacts) {
-			const localPath = artifact.path === "tools/src/tools/upstream.json" ? "tools/upstream.json" : artifact.path
-			const bytes = readFileSync(join(PKG_ROOT, localPath))
+			const bytes = readFileSync(join(PKG_ROOT, artifact.path))
 			const digest = createHash("sha256").update(bytes).digest("hex")
 			expect(digest).toBe(artifact.sha256)
 		}
@@ -51,7 +50,7 @@ describe("Claude subscription wire & xxh64", () => {
 		const body = encodeSubscriptionWireBody(
 			{ model: "claude-opus-5-5", max_tokens: 1024, system: [{ text: "Custom", type: "text" }] },
 			[{ role: "user", content: [{ type: "text", text: "Hello from Cantos harness test" }] }],
-			{ identity: { accountUuid: "acct-1", installId: "inst-1", version: "2.1.325" }, sessionId: "conv_123" }
+			{ accountUuid: "acct-1", sessionId: "conv_123" }
 		)
 		expect(canonicalStringify({ beta: 1, text: "hi", type: "text", alpha: 2 })).toBe(
 			'{"type":"text","text":"hi","beta":1,"alpha":2}'

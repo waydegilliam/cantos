@@ -1,18 +1,7 @@
 import type { ClaudeContentBlock, ClaudeMessage } from "#/client/messages.ts"
-import { z } from "zod"
 
-import type { ConversationItem, ConversationItemProvider } from "@cantos/core"
-
-const JsonRecordSchema = z.record(z.string(), z.unknown())
-
-function parseToolInput(raw: string): Record<string, unknown> {
-	try {
-		const parsed = JsonRecordSchema.safeParse(JSON.parse(raw))
-		return parsed.success ? parsed.data : { input: raw }
-	} catch {
-		return { input: raw }
-	}
-}
+import type { ConversationItem } from "@cantos/core"
+import { parseJsonRecord } from "@cantos/harness-runtime"
 
 function pushClaudeBlock(messages: ClaudeMessage[], role: "user" | "assistant", block: ClaudeContentBlock): void {
 	const last = messages.at(-1)
@@ -42,7 +31,7 @@ function appendHistoryItem(messages: ClaudeMessage[], item: ConversationItem): v
 			type: "tool_use",
 			id: item.call_id,
 			name: item.name,
-			input: parseToolInput(item.arguments)
+			input: parseJsonRecord(item.arguments) ?? { input: item.arguments }
 		})
 	} else {
 		pushClaudeBlock(messages, "user", {
@@ -70,30 +59,4 @@ function historyToClaudeMessages(history: readonly ConversationItem[]): ClaudeMe
 	return messages
 }
 
-function makeTextItem(id: string, text: string, provider: ConversationItemProvider): ConversationItem {
-	return {
-		id,
-		type: "message",
-		role: "assistant",
-		content: [{ type: "output_text", text }],
-		provider,
-		created_at: Date.now()
-	}
-}
-
-function makeReasoningItem(
-	id: string,
-	summary: string,
-	opts: { provider: ConversationItemProvider; signature?: string }
-): ConversationItem {
-	return {
-		id,
-		type: "reasoning",
-		summary,
-		signature: opts.signature,
-		provider: opts.provider,
-		created_at: Date.now()
-	}
-}
-
-export { historyToClaudeMessages, makeReasoningItem, makeTextItem }
+export { historyToClaudeMessages }

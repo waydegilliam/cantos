@@ -10,8 +10,7 @@ const SystemBlockSchema = z.object({
 	text: z.string(),
 	cache_control: z
 		.object({
-			type: z.literal("ephemeral"),
-			ttl: z.string().optional()
+			type: z.literal("ephemeral")
 		})
 		.optional()
 })
@@ -24,17 +23,17 @@ function loadUpstreamSystemBlocks(): SystemBlock[] {
 }
 
 /**
- * Builds Claude Code system prompt blocks with optional environment context.
+ * Builds Claude Code system prompt blocks with environment context.
  *
  * Appends workspace directory and host platform as a trailing block so the
  * pinned upstream prefix retains prompt-cache hits.
  */
-function buildClaudeSystemBlocks(opts: { workspaceDir?: string } = {}): SystemBlock[] {
+function buildClaudeSystemBlocks(workspaceDir: string): SystemBlock[] {
 	const blocks = loadUpstreamSystemBlocks()
-	if (opts.workspaceDir !== undefined && opts.workspaceDir.length > 0) {
+	if (workspaceDir.length > 0) {
 		blocks.push({
 			type: "text",
-			text: `# Environment\nWorking directory: ${opts.workspaceDir}\nPlatform: ${process.platform}`
+			text: `# Environment\nWorking directory: ${workspaceDir}\nPlatform: ${process.platform}`
 		})
 	}
 	return blocks

@@ -11,9 +11,8 @@ import type { HarnessRunContext, HarnessToolEnvironment } from "@cantos/core"
 import {
 	assertConformance,
 	type CapturedHttpRequest,
-	decodeJsonRequestBody,
+	captureFetchRequest,
 	diffCapturedRequests,
-	normalizeCapturedRequest,
 	readMiseToolVersion
 } from "@cantos/harness-runtime"
 
@@ -44,13 +43,6 @@ const WirePayloadSchema = z.object({
 	metadata: z.object({ user_id: z.string() })
 })
 
-function extractRawBody(body: RequestInit["body"]): string | Uint8Array | undefined {
-	if (typeof body === "string" || body instanceof Uint8Array) {
-		return body
-	}
-	return undefined
-}
-
 function sseResponse(events: readonly { event: string; data: unknown }[]): Response {
 	const encoder = new TextEncoder()
 	const payload = events.map((ev) => `event: ${ev.event}\ndata: ${JSON.stringify(ev.data)}\n\n`).join("")
@@ -63,47 +55,12 @@ function sseResponse(events: readonly { event: string; data: unknown }[]): Respo
 	return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } })
 }
 
-function headersToRecord(raw: RequestInit["headers"]): Record<string, string> {
-	const out: Record<string, string> = {}
-	if (raw === undefined) {
-		return out
-	}
-	if (raw instanceof Headers) {
-		for (const [key, value] of raw.entries()) {
-			out[key] = value
-		}
-		return out
-	}
-	if (Array.isArray(raw)) {
-		for (const [key, value] of raw) {
-			out[key] = value
-		}
-		return out
-	}
-	for (const [key, value] of Object.entries(raw)) {
-		if (value !== undefined) {
-			out[key] = value
-		}
-	}
-	return out
-}
-
-function resolveFetchUrl(input: Parameters<typeof fetch>[0]): URL {
-	if (typeof input === "string") {
-		return new URL(input)
-	}
-	if (input instanceof URL) {
-		return input
-	}
-	return new URL(input.url)
-}
-
-async function runScriptedClaudeTurn(opts: { credential: HarnessRunContext["credential"]; cwd?: string }): Promise<{
+async function runScriptedClaudeTurn(opts: { credential: HarnessRunContext["credential"] }): Promise<{
 	captured: CapturedHttpRequest[]
-	rawBodies: (string | Uint8Array | null | undefined)[]
+	rawBodies: (string | Uint8Array | undefined)[]
 	rawHeaders: Record<string, string>[]
 }> {
-	const cwd = opts.cwd ?? "/workspace"
+	const cwd = "/workspace"
 	const files = new Map<string, string>([[`${cwd}/hello.txt`, "hello world\n"]])
 	const virtualEnv: HarnessToolEnvironment = {
 		rootDir: cwd,
@@ -117,31 +74,16 @@ async function runScriptedClaudeTurn(opts: { credential: HarnessRunContext["cred
 	}
 
 	const captured: CapturedHttpRequest[] = []
-	const rawBodies: (string | Uint8Array | null | undefined)[] = []
+	const rawBodies: (string | Uint8Array | undefined)[] = []
 	const rawHeaders: Record<string, string>[] = []
 	let round = 0
 
 	const mockFetch: typeof fetch = (input, init) => {
 		round += 1
-		const url = resolveFetchUrl(input)
-		const headers = headersToRecord(init?.headers)
-		const rawBody = extractRawBody(init?.body)
-		rawBodies.push(rawBody)
-		rawHeaders.push(headers)
-
-		const body = decodeJsonRequestBody(rawBody, headers["content-encoding"])
-		captured.push(
-			normalizeCapturedRequest(
-				{
-					round,
-					method: init?.method ?? "POST",
-					path: `${url.pathname}${url.search}`,
-					headers,
-					body
-				},
-				{ cwd }
-			)
-		)
+		const recorded = captureFetchRequest(input, init, { round, cwd })
+		rawBodies.push(recorded.rawBody)
+		rawHeaders.push(recorded.headers)
+		captured.push(recorded.normalized)
 
 		if (round === 1) {
 			return Promise.resolve(

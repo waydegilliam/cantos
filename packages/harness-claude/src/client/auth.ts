@@ -1,4 +1,4 @@
-import { CLAUDE_CODE_VERSION, type SubscriptionIdentity } from "#/client/subscription-wire.ts"
+import { CLAUDE_CODE_VERSION } from "#/client/subscription-wire.ts"
 import { z } from "zod"
 
 import type { ProviderAccountCredential } from "@cantos/core"
@@ -47,7 +47,7 @@ interface ResolvedClaudeAuth {
 	mode: "api-key" | "subscription"
 	endpoint: string
 	headers: Record<string, string>
-	identity?: SubscriptionIdentity
+	accountUuid?: string
 }
 
 interface ClaudeOauthTokenResult {
@@ -113,7 +113,6 @@ function completeClaudeSubscriptionLogin(opts: {
 	code: string
 	verifier: string
 	state: string
-	fetchImpl?: typeof fetch
 }): Promise<ClaudeOauthTokenResult> {
 	return postOauthToken(
 		{
@@ -125,7 +124,7 @@ function completeClaudeSubscriptionLogin(opts: {
 			code_verifier: opts.verifier
 		},
 		"Claude OAuth exchange failed",
-		opts.fetchImpl ?? fetch
+		fetch
 	)
 }
 
@@ -151,7 +150,7 @@ async function refreshClaudeOauthToken(refreshToken: string, doFetch: typeof fet
  */
 async function resolveClaudeCredential(
 	credential: ProviderAccountCredential,
-	fetchImpl: typeof fetch = fetch
+	fetchImpl: typeof fetch
 ): Promise<ResolvedClaudeAuth> {
 	if (credential.type === "api_key") {
 		const baseUrl = (credential.baseUrl ?? "https://api.anthropic.com").replace(/\/$/u, "")
@@ -182,7 +181,7 @@ async function resolveClaudeCredential(
 			authorization: `Bearer ${accessToken}`,
 			"anthropic-beta": `oauth-2025-04-20,${CLAUDE_BETA_FEATURES}`
 		},
-		identity: { accountUuid: credential.providerAccountId }
+		accountUuid: credential.providerAccountId
 	}
 }
 

@@ -1,9 +1,10 @@
 import { xxh64 } from "#/client/xxh64.ts"
 import { hash, randomBytes, randomInt } from "node:crypto"
 
+import { isPlainRecord } from "@cantos/harness-runtime"
+
 const CLAUDE_CODE_VERSION = "2.1.325"
 const CLAUDE_IDENTITY = "You are a Claude agent, built on Anthropic's Claude Agent SDK."
-const LEGACY_IDENTITY = "You are Claude Code, Anthropic's official CLI for Claude."
 const BILLING_PREFIX = "x-anthropic-billing-header:"
 const CCH_PLACEHOLDER = "cch=00000"
 const CCH_SEED = 0x4d_65_92_18_e3_2a_32_68n
@@ -11,76 +12,51 @@ const CCH_MASK = 0xf_ff_ffn
 const SYSTEM_MARKER = `"system":[{"type":"text","text":"${BILLING_PREFIX}`
 const GZIP_PADDING_LENGTHS = 257
 
-/** Identity fields embedded in Claude Code subscription metadata and billing headers. */
-interface SubscriptionIdentity {
-	installId?: string
-	accountUuid?: string
-	version?: string
-}
-
 interface SystemBlock {
 	type: "text"
 	text: string
-	cache_control?: { type: "ephemeral"; ttl?: string }
+	cache_control?: { type: "ephemeral" }
 }
 
 interface ClaudeMessageLike {
 	role: "user" | "assistant"
-	content: string | readonly { readonly type: string; readonly text?: string }[]
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value)
+	content: readonly { readonly type: string; readonly text?: string }[]
 }
 
 function extractFirstUserText(messages: readonly ClaudeMessageLike[]): string {
 	const firstUser = messages.find((msg) => msg.role === "user")
-	if (firstUser === undefined) {
-		return ""
-	}
-	if (typeof firstUser.content === "string") {
-		return firstUser.content
-	}
-	const textBlock = firstUser.content.find((block) => block.type === "text" && typeof block.text === "string")
+	const textBlock = firstUser?.content.find((block) => block.type === "text" && typeof block.text === "string")
 	return textBlock?.text ?? ""
 }
 
-/**
- * Computes the 3-hex-char prompt fingerprint embedded in the billing header.
- *
- * Samples UTF-16 code units at indices `[4, 7, 20]` of the first user text
- * block (defaulting to `"0"` when shorter) and hashes them with the Claude Code
- * version to match the server-verified `cc_version=<ver>.<fp>` format.
- */
-function computeFingerprint(messages: readonly ClaudeMessageLike[], version: string): string {
+function computeFingerprint(messages: readonly ClaudeMessageLike[]): string {
 	const text = extractFirstUserText(messages)
 	const units = [4, 7, 20].map((idx) => (idx < text.length ? (text.codePointAt(idx) ?? 48) : 48))
 	const selected = String.fromCodePoint(...units)
-	return hash("sha256", `59cf53e54c78${selected}${version}`, "hex").slice(0, 3)
+	return hash("sha256", `59cf53e54c78${selected}${CLAUDE_CODE_VERSION}`, "hex").slice(0, 3)
 }
 
-function computeDeviceId(identity: SubscriptionIdentity, sessionId: string): string {
-	const install = identity.installId ?? sessionId
-	if (identity.accountUuid !== undefined && identity.accountUuid.length > 0) {
-		return hash("sha256", `omp-claude-device-id-v2\0${install}\0${identity.accountUuid}`, "hex")
+function computeDeviceId(sessionId: string, accountUuid?: string): string {
+	if (accountUuid !== undefined && accountUuid.length > 0) {
+		return hash("sha256", `omp-claude-device-id-v2\0${sessionId}\0${accountUuid}`, "hex")
 	}
-	return hash("sha256", `omp-claude-device-id-v1:${install}`, "hex")
+	return hash("sha256", `omp-claude-device-id-v1:${sessionId}`, "hex")
 }
 
 /**
  * Builds the `metadata.user_id` JSON string for Claude Code requests.
  *
- * Derives a deterministic `device_id` from `installId` (and `accountUuid` when
+ * Derives a deterministic `device_id` from `sessionId` (and `accountUuid` when
  * present) so Anthropic can correlate session continuity and prompt-cache
  * affinity across multi-round turns.
  */
-function buildSubscriptionMetadata(identity: SubscriptionIdentity, sessionId: string): { user_id: string } {
+function buildSubscriptionMetadata(sessionId: string, accountUuid?: string): { user_id: string } {
 	const payload: Record<string, string> = {
-		device_id: computeDeviceId(identity, sessionId),
+		device_id: computeDeviceId(sessionId, accountUuid),
 		session_id: sessionId
 	}
-	if (identity.accountUuid !== undefined) {
-		payload.account_uuid = identity.accountUuid
+	if (accountUuid !== undefined) {
+		payload.account_uuid = accountUuid
 	}
 	return { user_id: JSON.stringify(payload) }
 }
@@ -108,46 +84,9 @@ function canonicalStringify(value: unknown): string {
 	return JSON.stringify(value)
 }
 
-function parseSystemBlockEntry(entry: unknown): SystemBlock | undefined {
-	if (!isPlainRecord(entry) || entry.type !== "text" || typeof entry.text !== "string") {
-		return undefined
-	}
-	const block: SystemBlock = { type: "text", text: entry.text }
-	if (isPlainRecord(entry.cache_control) && entry.cache_control.type === "ephemeral") {
-		block.cache_control =
-			typeof entry.cache_control.ttl === "string"
-				? { type: "ephemeral", ttl: entry.cache_control.ttl }
-				: { type: "ephemeral" }
-	}
-	return block
-}
-
-function normalizeSystemBlocks(system: unknown): SystemBlock[] {
-	if (typeof system === "string") {
-		return system.length > 0 ? [{ type: "text", text: system }] : []
-	}
-	if (!Array.isArray(system)) {
-		return []
-	}
-	const out: SystemBlock[] = []
-	for (const entry of system) {
-		const parsed = parseSystemBlockEntry(entry)
-		if (parsed !== undefined) {
-			out.push(parsed)
-		}
-	}
-	return out
-}
-
-function stripExistingHeaderBlocks(blocks: SystemBlock[]): SystemBlock[] {
-	const isIdentity = (block?: SystemBlock) => block?.text === CLAUDE_IDENTITY || block?.text === LEGACY_IDENTITY
-	let skip = 0
-	if (blocks[0]?.text.startsWith(BILLING_PREFIX) === true && isIdentity(blocks[1])) {
-		skip = 2
-	} else if (isIdentity(blocks[0])) {
-		skip = 1
-	}
-	return blocks.slice(skip).filter((block) => block.text.length > 0)
+function stripLeadingIdentity(blocks: readonly SystemBlock[]): SystemBlock[] {
+	const start = blocks[0]?.text === CLAUDE_IDENTITY ? 1 : 0
+	return blocks.slice(start).filter((block) => block.text.length > 0)
 }
 
 function patchCchChecksum(serialized: string): string {
@@ -173,28 +112,22 @@ function patchCchChecksum(serialized: string): string {
  * Anthropic's subscription endpoint accepts OAuth-authenticated requests.
  */
 function encodeSubscriptionWireBody(
-	request: Record<string, unknown>,
+	request: Record<string, unknown> & { system: readonly SystemBlock[] },
 	messages: readonly ClaudeMessageLike[],
-	opts: { identity: SubscriptionIdentity; sessionId: string }
+	opts: { sessionId: string; accountUuid?: string }
 ): string {
-	const version = opts.identity.version ?? CLAUDE_CODE_VERSION
-	const filtered = stripExistingHeaderBlocks(normalizeSystemBlocks(request.system))
-	const billingText = `${BILLING_PREFIX} cc_version=${version}.${computeFingerprint(messages, version)}; cc_entrypoint=cli; ${CCH_PLACEHOLDER};`
-	const hasOneHourTtl = filtered.some((block) => block.cache_control?.ttl === "1h")
-	const identityCacheControl = hasOneHourTtl
-		? { type: "ephemeral" as const, ttl: "1h" }
-		: { type: "ephemeral" as const }
-
+	const filtered = stripLeadingIdentity(request.system)
+	const billingText = `${BILLING_PREFIX} cc_version=${CLAUDE_CODE_VERSION}.${computeFingerprint(messages)}; cc_entrypoint=cli; ${CCH_PLACEHOLDER};`
 	const payload: Record<string, unknown> = {
 		...request,
 		system: [
 			{ type: "text", text: billingText },
-			{ type: "text", text: CLAUDE_IDENTITY, cache_control: identityCacheControl },
+			{ type: "text", text: CLAUDE_IDENTITY, cache_control: { type: "ephemeral" as const } },
 			...filtered
 		],
 		messages,
 		stream: true,
-		metadata: buildSubscriptionMetadata(opts.identity, opts.sessionId),
+		metadata: buildSubscriptionMetadata(opts.sessionId, opts.accountUuid),
 		tools: request.tools ?? []
 	}
 	return patchCchChecksum(canonicalStringify(payload))
@@ -227,4 +160,4 @@ export {
 	encodeSubscriptionWireBody,
 	padForGzip
 }
-export type { SubscriptionIdentity, SystemBlock }
+export type { SystemBlock }

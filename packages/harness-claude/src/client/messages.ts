@@ -10,6 +10,7 @@ import {
 import type { ResponseUsage } from "@cantos/core"
 import { compressGzip, fetchWithRetry } from "@cantos/harness-runtime"
 
+const DEFAULT_MAX_TOKENS = 128_000
 const GZIP_MIN_BODY_BYTES = 4096
 
 interface ClaudeTextBlock {
@@ -33,7 +34,7 @@ interface ClaudeToolUseBlock {
 interface ClaudeToolResultBlock {
 	type: "tool_result"
 	tool_use_id: string
-	content: string | readonly { type: string; [key: string]: unknown }[]
+	content: string
 	is_error?: boolean
 }
 
@@ -61,7 +62,6 @@ interface ClaudeStreamCallbacks {
 
 interface ClaudeMessageResult {
 	content: ClaudeContentBlock[]
-	stopReason?: string
 	usage: ResponseUsage
 }
 
@@ -69,7 +69,6 @@ interface SendClaudeMessageOptions {
 	auth: ResolvedClaudeAuth
 	sessionId: string
 	model: string
-	maxTokens: number
 	system: readonly SystemBlock[]
 	messages: readonly ClaudeMessage[]
 	tools: readonly ClaudeToolDefinition[]
@@ -84,14 +83,13 @@ function buildRequestBody(options: SendClaudeMessageOptions): {
 	body: string | Uint8Array
 	extraHeaders: Record<string, string>
 } {
-	const payload: Record<string, unknown> = {
+	const payload: Record<string, unknown> & { system: readonly SystemBlock[] } = {
 		model: options.model,
-		max_tokens: options.maxTokens,
+		max_tokens: DEFAULT_MAX_TOKENS,
 		system: options.system,
 		messages: options.messages,
 		tools: options.tools,
 		stream: true,
-		metadata: buildSubscriptionMetadata(options.auth.identity ?? {}, options.sessionId),
 		context_management: { edits: [{ type: "clear_thinking_20251015", keep: "all" }] },
 		output_config: { effort: options.effort ?? "medium" }
 	}
@@ -100,14 +98,15 @@ function buildRequestBody(options: SendClaudeMessageOptions): {
 	}
 	if (options.auth.mode === "subscription") {
 		const wireBody = encodeSubscriptionWireBody(payload, options.messages, {
-			identity: options.auth.identity ?? {},
-			sessionId: options.sessionId
+			sessionId: options.sessionId,
+			accountUuid: options.auth.accountUuid
 		})
 		if (wireBody.length >= GZIP_MIN_BODY_BYTES) {
-			return { body: compressGzip(padForGzip(wireBody), 2), extraHeaders: { "content-encoding": "gzip" } }
+			return { body: compressGzip(padForGzip(wireBody)), extraHeaders: { "content-encoding": "gzip" } }
 		}
 		return { body: wireBody, extraHeaders: {} }
 	}
+	payload.metadata = buildSubscriptionMetadata(options.sessionId, options.auth.accountUuid)
 	return { body: JSON.stringify(payload), extraHeaders: {} }
 }
 

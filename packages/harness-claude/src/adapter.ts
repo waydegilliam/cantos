@@ -6,7 +6,7 @@ import {
 	type ClaudeToolUseBlock,
 	streamClaudeMessage
 } from "#/client/messages.ts"
-import { historyToClaudeMessages, makeReasoningItem, makeTextItem } from "#/history.ts"
+import { historyToClaudeMessages } from "#/history.ts"
 import { buildClaudeSystemBlocks } from "#/prompts.ts"
 import { executeClaudeTool, getNativeClaudeTools } from "#/tools/registry.ts"
 import { randomUUID } from "node:crypto"
@@ -16,15 +16,21 @@ import {
 	type ConversationItemProvider,
 	type HarnessAdapter,
 	type HarnessRunContext,
+	MODEL_DEFAULTS,
 	ModelId,
 	type ModelThinkingLevel,
 	type ResponseStreamEvent,
 	type ResponseUsage
 } from "@cantos/core"
-import { BackgroundTaskRegistry } from "@cantos/harness-runtime"
+import {
+	addResponseUsage,
+	BackgroundTaskRegistry,
+	emitToolCallExecution,
+	formatResponseErrorEvent,
+	makeAssistantMessageItem,
+	makeReasoningItem
+} from "@cantos/harness-runtime"
 
-const DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
-const DEFAULT_MAX_TOKENS = 128_000
 const MAX_TOOL_ROUNDS = 48
 
 interface ClaudeHarnessAdapterOptions {
@@ -33,18 +39,6 @@ interface ClaudeHarnessAdapterOptions {
 
 function effortForThinkingLevel(level: ModelThinkingLevel | undefined): "low" | "medium" | "high" | "max" {
 	return level === "low" || level === "medium" || level === "high" || level === "max" ? level : "medium"
-}
-
-function addUsage(total: ResponseUsage, next: ResponseUsage): void {
-	if (next.input_tokens !== undefined) {
-		total.input_tokens = (total.input_tokens ?? 0) + next.input_tokens
-	}
-	if (next.output_tokens !== undefined) {
-		total.output_tokens = (total.output_tokens ?? 0) + next.output_tokens
-	}
-	if (next.cached_tokens !== undefined) {
-		total.cached_tokens = (total.cached_tokens ?? 0) + next.cached_tokens
-	}
 }
 
 function createStreamCallbacks(
@@ -63,10 +57,13 @@ function createStreamCallbacks(
 		queuedEvents.push({ type: "response.output_item.added", item })
 	}
 	return {
-		onTextStart: (idx) => startBlock(idx, makeTextItem(`item_${randomUUID()}`, "", provider)),
+		onTextStart: (idx) => startBlock(idx, makeAssistantMessageItem(`item_${randomUUID()}`, "", provider)),
 		onTextDelta: (idx, delta) => emit(idx, (id) => ({ type: "response.output_text.delta", item_id: id, delta })),
 		onTextEnd: (idx, text) =>
-			emit(idx, (id) => ({ type: "response.output_item.done", item: makeTextItem(id, text, provider) })),
+			emit(idx, (id) => ({
+				type: "response.output_item.done",
+				item: makeAssistantMessageItem(id, text, provider)
+			})),
 		onThinkingStart: (idx) => startBlock(idx, makeReasoningItem(`item_${randomUUID()}`, "", { provider })),
 		onThinkingDelta: (idx, delta) =>
 			emit(idx, (id) => ({ type: "response.reasoning_summary_text.delta", item_id: id, delta })),
@@ -82,30 +79,11 @@ async function* runSingleToolCall(
 	call: ClaudeToolUseBlock,
 	ctx: { run: HarnessRunContext; provider: ConversationItemProvider; tasks: BackgroundTaskRegistry }
 ): AsyncGenerator<ResponseStreamEvent, ClaudeToolResultBlock> {
-	const callItem: ConversationItem = {
-		id: `item_${randomUUID()}`,
-		type: "function_call",
-		call_id: call.id,
-		name: call.name,
-		arguments: JSON.stringify(call.input),
-		provider: ctx.provider,
-		created_at: Date.now()
-	}
-	yield { type: "response.output_item.added", item: callItem }
-	yield { type: "response.output_item.done", item: callItem }
-	const startedAt = Date.now()
-	const result = await executeClaudeTool({ name: call.name, input: call.input }, ctx.run.virtualEnv, ctx.tasks)
-	const outputItem: ConversationItem = {
-		id: `item_${randomUUID()}`,
-		type: "function_call_output",
-		call_id: call.id,
-		output: result.output,
-		is_error: result.isError,
-		duration_ms: Date.now() - startedAt,
-		created_at: Date.now()
-	}
-	yield { type: "response.output_item.added", item: outputItem }
-	yield { type: "response.output_item.done", item: outputItem }
+	const result = yield* emitToolCallExecution(
+		{ callId: call.id, name: call.name, arguments: JSON.stringify(call.input) },
+		ctx.provider,
+		() => executeClaudeTool({ name: call.name, input: call.input }, ctx.run.virtualEnv, ctx.tasks)
+	)
 	return { type: "tool_result", tool_use_id: call.id, content: result.output, is_error: result.isError }
 }
 
@@ -145,7 +123,6 @@ async function* runOneClaudeRound(
 		auth: session.auth,
 		sessionId: state.run.conversationId,
 		model: state.model,
-		maxTokens: DEFAULT_MAX_TOKENS,
 		system: session.system,
 		messages: session.messages,
 		tools: session.tools,
@@ -156,7 +133,7 @@ async function* runOneClaudeRound(
 		callbacks: createStreamCallbacks(queuedEvents, state.provider)
 	})
 	yield* queuedEvents
-	addUsage(state.totalUsage, response.usage)
+	addResponseUsage(state.totalUsage, response.usage)
 	session.messages.push({ role: "assistant", content: response.content })
 
 	const toolUses = response.content.filter((block): block is ClaudeToolUseBlock => block.type === "tool_use")
@@ -173,7 +150,7 @@ async function* runOneClaudeRound(
 async function* runClaudeRounds(state: ClaudeRunState): AsyncGenerator<ResponseStreamEvent, "completed" | "cancelled"> {
 	const session: ClaudeSession = {
 		auth: await resolveClaudeCredential(state.run.credential, state.fetchImpl),
-		system: buildClaudeSystemBlocks({ workspaceDir: state.run.virtualEnv.rootDir }),
+		system: buildClaudeSystemBlocks(state.run.virtualEnv.rootDir),
 		tools: getNativeClaudeTools(),
 		messages: historyToClaudeMessages(state.run.history)
 	}
@@ -188,20 +165,6 @@ async function* runClaudeRounds(state: ClaudeRunState): AsyncGenerator<ResponseS
 	return "completed"
 }
 
-function formatErrorEvent(run: HarnessRunContext, totalUsage: ResponseUsage, error: unknown): ResponseStreamEvent {
-	if (run.abortSignal.aborted) {
-		return { type: "response.completed", response_id: run.responseId, status: "cancelled", usage: totalUsage }
-	}
-	const message = error instanceof Error ? error.message : String(error)
-	return {
-		type: "response.completed",
-		response_id: run.responseId,
-		status: "failed",
-		usage: totalUsage,
-		error: message
-	}
-}
-
 async function* streamClaudeResponse(
 	run: HarnessRunContext,
 	deps: {
@@ -209,7 +172,7 @@ async function* streamClaudeResponse(
 		tasks: BackgroundTaskRegistry
 	}
 ): AsyncGenerator<ResponseStreamEvent> {
-	const model = ModelId.parse(run.model ?? DEFAULT_CLAUDE_MODEL)
+	const model = ModelId.parse(run.model ?? MODEL_DEFAULTS.claude[0])
 	const provider: ConversationItemProvider = { type: "claude", model, account_id: run.accountId }
 	const totalUsage: ResponseUsage = {}
 	yield {
@@ -232,7 +195,7 @@ async function* streamClaudeResponse(
 		})
 		yield { type: "response.completed", response_id: run.responseId, status, usage: totalUsage }
 	} catch (error) {
-		yield formatErrorEvent(run, totalUsage, error)
+		yield formatResponseErrorEvent(run, totalUsage, error)
 	}
 }
 

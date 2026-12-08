@@ -2,7 +2,7 @@ import type { ClaudeContentBlock, ClaudeMessageResult, ClaudeStreamCallbacks } f
 import { z } from "zod"
 
 import type { ResponseUsage } from "@cantos/core"
-import { parseSseStream } from "@cantos/harness-runtime"
+import { parseJsonRecord, parseSseStream } from "@cantos/harness-runtime"
 
 interface ActiveBlock {
 	kind: "text" | "thinking" | "tool_use"
@@ -31,8 +31,7 @@ const SseEventSchema = z.looseObject({
 			text: z.string().optional(),
 			thinking: z.string().optional(),
 			signature: z.string().optional(),
-			partial_json: z.string().optional(),
-			stop_reason: z.string().optional()
+			partial_json: z.string().optional()
 		})
 		.optional(),
 	usage: z.object({ output_tokens: z.number().optional() }).optional(),
@@ -41,25 +40,10 @@ const SseEventSchema = z.looseObject({
 
 type ParsedSsePayload = z.infer<typeof SseEventSchema>
 
-const JsonRecordSchema = z.record(z.string(), z.unknown())
-
-function parseJsonSafe(raw: string): Record<string, unknown> {
-	if (raw.trim().length === 0) {
-		return {}
-	}
-	try {
-		const parsed = JsonRecordSchema.safeParse(JSON.parse(raw))
-		return parsed.success ? parsed.data : {}
-	} catch {
-		return {}
-	}
-}
-
 interface StreamAccumulator {
 	activeBlocks: Map<number, ActiveBlock>
 	completedBlocks: ClaudeContentBlock[]
 	usage: ResponseUsage
-	stopReason?: string
 	callbacks?: ClaudeStreamCallbacks
 }
 
@@ -123,7 +107,7 @@ function finalizeBlock(acc: StreamAccumulator, idx: number, active: ActiveBlock)
 			type: "tool_use",
 			id: active.toolId,
 			name: active.toolName,
-			input: parseJsonSafe(active.inputJson)
+			input: parseJsonRecord(active.inputJson) ?? {}
 		})
 	}
 }
@@ -152,7 +136,6 @@ function applyClaudeEvent(
 	} else if (meta.type === "content_block_stop") {
 		handleBlockStop(acc, event)
 	} else if (meta.type === "message_delta") {
-		acc.stopReason = event.delta?.stop_reason ?? acc.stopReason
 		acc.usage.output_tokens = event.usage?.output_tokens ?? acc.usage.output_tokens
 	} else if (meta.type === "error") {
 		throw new Error(
@@ -178,7 +161,7 @@ async function consumeClaudeSseStream(
 		const event = SseEventSchema.parse(JSON.parse(sse.data))
 		applyClaudeEvent(acc, event, { type: event.type ?? sse.event, rawData: sse.data })
 	}
-	return { content: acc.completedBlocks, stopReason: acc.stopReason, usage: acc.usage }
+	return { content: acc.completedBlocks, usage: acc.usage }
 }
 
 export { consumeClaudeSseStream }

@@ -7,7 +7,7 @@ import type { HarnessToolEnvironment } from "@cantos/core"
 import type { BackgroundTaskRegistry } from "@cantos/harness-runtime"
 
 const UPSTREAM_TOOLS_PATH = join(import.meta.dirname, "../../tools/upstream.json")
-const DEFAULT_NATIVE_TOOLS = ["Bash", "Read", "Edit", "Write"] as const
+const DEFAULT_NATIVE_TOOLS = new Set(["Bash", "Read", "Edit", "Write"])
 const MAX_OUTPUT_CHARS = 30_000
 
 const ClaudeToolDefinitionSchema = z.object({
@@ -37,11 +37,10 @@ function loadUpstreamToolDefinitions(): ClaudeToolDefinition[] {
  * Preserves the exact upstream catalog order and returns shallow clones so
  * schema-level conformance tests and prompt caches see stable tool ordering.
  */
-function getNativeClaudeTools(names: readonly string[] = DEFAULT_NATIVE_TOOLS): ClaudeToolDefinition[] {
-	const wanted = new Set(names)
+function getNativeClaudeTools(): ClaudeToolDefinition[] {
 	const selected: ClaudeToolDefinition[] = []
 	for (const tool of loadUpstreamToolDefinitions()) {
-		if (wanted.has(tool.name)) {
+		if (DEFAULT_NATIVE_TOOLS.has(tool.name)) {
 			selected.push({ ...tool })
 		}
 	}
@@ -53,12 +52,12 @@ interface ClaudeToolExecResult {
 	isError: boolean
 }
 
-function truncateMiddle(text: string, maxChars = MAX_OUTPUT_CHARS): string {
-	if (text.length <= maxChars) {
+function truncateMiddle(text: string): string {
+	if (text.length <= MAX_OUTPUT_CHARS) {
 		return text
 	}
-	const half = Math.floor(maxChars / 2)
-	const omitted = text.length - maxChars
+	const half = Math.floor(MAX_OUTPUT_CHARS / 2)
+	const omitted = text.length - MAX_OUTPUT_CHARS
 	return `${text.slice(0, half)}\n... [${omitted} characters truncated] ...\n${text.slice(-half)}`
 }
 
