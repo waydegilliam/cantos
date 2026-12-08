@@ -168,4 +168,4 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.fi
 	console.log(`Captured ${fixture.requests.length} codex rounds (${fixture.cliVersion}) -> ${outPath}`)
 }
 
-export { captureCodexUpstreamRequests, CODEX_MODEL, CODEX_PROMPT }
+export { captureCodexUpstreamRequests }

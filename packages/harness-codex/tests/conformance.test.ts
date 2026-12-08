@@ -1,4 +1,6 @@
-import { CODEX_CLI_VERSION, createCodexHarnessAdapter, TURN_STATE_HEADER } from "#/index.ts"
+import { createCodexHarnessAdapter } from "#/adapter.ts"
+import { TURN_STATE_HEADER } from "#/client/responses-stream.ts"
+import { CODEX_CLI_VERSION } from "#/client/responses.ts"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { zstdDecompressSync } from "node:zlib"

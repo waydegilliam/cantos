@@ -1,10 +1,8 @@
-import {
-	computeCodexContextDelta,
-	createCodexHarnessAdapter,
-	executeApplyPatch,
-	getNativeCodexTools,
-	TURN_STATE_HEADER
-} from "#/index.ts"
+import { createCodexHarnessAdapter } from "#/adapter.ts"
+import { TURN_STATE_HEADER } from "#/client/responses-stream.ts"
+import { computeCodexContextDelta } from "#/context.ts"
+import { executeApplyPatch } from "#/tools/apply-patch.ts"
+import { getNativeCodexTools } from "#/tools/registry.ts"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"

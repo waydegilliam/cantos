@@ -25,14 +25,13 @@ const CodexEventSchema = z.looseObject({
 	headers: z.record(z.string(), z.string()).optional(),
 	delta: z.string().optional(),
 	item: OutputItemSchema.optional(),
-	response: z.object({ id: z.string().optional(), usage: UsageSchema.optional() }).optional(),
+	response: z.object({ usage: UsageSchema.optional() }).optional(),
 	error: z.unknown().optional()
 })
 
 type ParsedCodexEvent = z.infer<typeof CodexEventSchema>
 
 interface CodexAccumulatorState {
-	responseId?: string
 	turnState?: string
 	outputText: string
 	reasoningText: string
@@ -65,9 +64,6 @@ function handleOutputItemDone(state: CodexAccumulatorState, item: z.infer<typeof
 }
 
 function handleCompletedEvent(state: CodexAccumulatorState, event: ParsedCodexEvent): boolean {
-	if (event.response?.id !== undefined) {
-		state.responseId = event.response.id
-	}
 	const respUsage = event.response?.usage
 	if (respUsage !== undefined) {
 		state.usage.input_tokens = respUsage.input_tokens
@@ -98,8 +94,6 @@ function applyCodexEvent(state: CodexAccumulatorState, event: ParsedCodexEvent):
 	const { type } = event
 	if (type === "response.metadata") {
 		handleMetadataEvent(state, event.headers)
-	} else if (type === "response.created" && event.response?.id !== undefined) {
-		state.responseId = event.response.id
 	} else if (type === "response.output_item.done") {
 		handleOutputItemDone(state, event.item)
 	} else if (type === "response.completed") {
@@ -118,7 +112,6 @@ function createEventAccumulator(callbacks?: CodexStreamCallbacks): {
 	return {
 		handleRawJson: (rawJson) => applyCodexEvent(state, CodexEventSchema.parse(JSON.parse(rawJson))),
 		result: (headerTurnState) => ({
-			responseId: state.responseId,
 			turnState: state.turnState ?? headerTurnState,
 			outputText: state.outputText,
 			reasoningText: state.reasoningText,

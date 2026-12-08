@@ -5,7 +5,6 @@ import type { HarnessToolEnvironment } from "@cantos/core"
 interface UpdateChunk {
 	oldLines: string[]
 	newLines: string[]
-	isEndOfFile: boolean
 }
 
 type PatchHunk =
@@ -52,13 +51,9 @@ function appendChunkLine(hunkLine: string, oldLines: string[], newLines: string[
 	}
 }
 
-function stepChunkLine(
-	cursor: PatchCursor,
-	state: { oldLines: string[]; newLines: string[]; isEndOfFile: boolean }
-): boolean {
+function stepChunkLine(cursor: PatchCursor, state: { oldLines: string[]; newLines: string[] }): boolean {
 	const hunkLine = cursor.lines[cursor.idx] ?? ""
 	if (hunkLine === "*** End of File") {
-		state.isEndOfFile = true
 		cursor.idx += 1
 		return false
 	}
@@ -70,8 +65,8 @@ function stepChunkLine(
 	return true
 }
 
-function readChunkLines(cursor: PatchCursor): { oldLines: string[]; newLines: string[]; isEndOfFile: boolean } {
-	const state = { oldLines: [] as string[], newLines: [] as string[], isEndOfFile: false }
+function readChunkLines(cursor: PatchCursor): UpdateChunk {
+	const state: UpdateChunk = { oldLines: [], newLines: [] }
 	while (cursor.idx < cursor.lines.length && stepChunkLine(cursor, state)) {
 		// Consumed by stepChunkLine.
 	}
@@ -237,5 +232,4 @@ async function executeApplyPatch(rawPatch: string, env: HarnessToolEnvironment):
 	return `Success. Updated the following files:\n${summary.join("\n")}`
 }
 
-export { executeApplyPatch, parseApplyPatch }
-export type { PatchHunk, UpdateChunk }
+export { executeApplyPatch }

@@ -102,4 +102,3 @@ function computeCodexContextDelta(
 }
 
 export { captureCodexContext, computeCodexContextDelta }
-export type { CodexContextSnapshot }

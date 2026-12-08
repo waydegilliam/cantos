@@ -36,12 +36,6 @@
 		}
 	],
 	"scope": "Exact base instruction strings only. Runtime additions, permissions, tool definitions, tool availability and prompt assembly are separate and are not certified by this file.",
-	"local_prompts": [
-		{
-			"file": "glm.md",
-			"status": "Project-authored adaptation for non-OpenAI models; no upstream Codex equivalence claimed."
-		}
-	],
 	"unknown_model_prompt": {
 		"file": "codex-unknown-model.md",
 		"use": "Model::Custom (a model Codex does not know); upstream: codex-rs models-manager model_info_from_slug -> BASE_INSTRUCTIONS",

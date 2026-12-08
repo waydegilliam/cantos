@@ -34,14 +34,4 @@ function loadCodexInstructions(model: string): string {
 	return loadPromptFile(MODEL_PROMPT_FILES[model.toLowerCase()] ?? "codex-unknown-model.md")
 }
 
-/**
- * Returns the pinned Codex compaction prompt markdown.
- *
- * Keeps context-compaction instructions byte-identical to the captured upstream
- * Codex CLI release rather than drifting on hand-edited summaries.
- */
-function loadCodexCompactPrompt(): string {
-	return loadPromptFile("compact.md")
-}
-
-export { loadCodexCompactPrompt, loadCodexInstructions, PROMPTS_DIR }
+export { loadCodexInstructions }

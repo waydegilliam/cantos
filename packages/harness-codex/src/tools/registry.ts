@@ -226,5 +226,4 @@ async function executeCodexTool(
 	}
 }
 
-export { executeCodexTool, getNativeCodexTools, loadApplyPatchGrammar }
-export type { CodexToolExecResult }
+export { executeCodexTool, getNativeCodexTools }

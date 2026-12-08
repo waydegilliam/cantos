@@ -28,17 +28,13 @@ import {
 	type ResponseStreamEvent,
 	type ResponseUsage
 } from "@cantos/core"
-import { BackgroundTaskRegistry, type RetryPolicy } from "@cantos/harness-runtime"
+import { BackgroundTaskRegistry } from "@cantos/harness-runtime"
 
 const DEFAULT_CODEX_MODEL = "gpt-6.2-sol"
 const MAX_TOOL_ROUNDS = 48
 
 interface CodexHarnessAdapterOptions {
-	transport?: "http" | "websocket"
 	compressBody?: boolean
-	defaultModel?: string
-	agentsMd?: string
-	retry?: Partial<RetryPolicy>
 	fetchImpl?: typeof fetch
 }
 
@@ -171,7 +167,6 @@ async function* runOneCodexRound(
 	const collector = createDeltaCollector(queuedEvents, state.provider)
 	const response = await streamCodexResponse({
 		auth: session.auth,
-		transport: state.options.transport,
 		compressBody: state.options.compressBody,
 		sessionId: state.run.conversationId,
 		threadId: state.run.conversationId,
@@ -182,7 +177,6 @@ async function* runOneCodexRound(
 		tools: session.tools,
 		reasoningEffort: mapReasoningEffort(state.run.thinking),
 		signal: state.run.abortSignal,
-		retry: state.options.retry,
 		fetchImpl: state.fetchImpl,
 		callbacks: collector.callbacks
 	})
@@ -205,7 +199,7 @@ async function* runCodexRounds(state: CodexRunState): AsyncGenerator<ResponseStr
 		auth: await resolveCodexCredential(state.run.credential, state.fetchImpl),
 		instructions: loadCodexInstructions(state.model),
 		tools: getNativeCodexTools(),
-		input: historyToCodexInput(state.run.history, state.run.virtualEnv.rootDir, state.options.agentsMd)
+		input: historyToCodexInput(state.run.history, state.run.virtualEnv.rootDir)
 	}
 	for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
 		if (state.run.abortSignal.aborted) {
@@ -235,13 +229,12 @@ function formatCodexError(run: HarnessRunContext, totalUsage: ResponseUsage, err
 async function* streamCodexAdapterResponse(
 	run: HarnessRunContext,
 	deps: {
-		defaultModel: string
 		options: CodexHarnessAdapterOptions
 		fetchImpl: typeof fetch
 		tasks: BackgroundTaskRegistry
 	}
 ): AsyncGenerator<ResponseStreamEvent> {
-	const model = ModelId.parse(run.model ?? deps.defaultModel)
+	const model = ModelId.parse(run.model ?? DEFAULT_CODEX_MODEL)
 	const provider: ConversationItemProvider = { type: "codex", model, account_id: run.accountId }
 	const totalUsage: ResponseUsage = {}
 	yield {
@@ -273,12 +266,11 @@ async function* streamCodexAdapterResponse(
  * Creates a `HarnessAdapter` emulating OpenAI Codex CLI over Responses-API events.
  *
  * Bridges Cantos's provider-agnostic `ConversationItem` stream to the Codex
- * Responses API (API-key or ChatGPT OAuth, SSE or WebSocket), carrying forward
+ * Responses API (API-key or ChatGPT OAuth over SSE), carrying forward
  * `x-codex-turn-state` and executing native tools until completion or cap.
  */
 function createCodexHarnessAdapter(options: CodexHarnessAdapterOptions = {}): HarnessAdapter {
 	const deps = {
-		defaultModel: options.defaultModel ?? DEFAULT_CODEX_MODEL,
 		options,
 		fetchImpl: options.fetchImpl ?? fetch,
 		tasks: new BackgroundTaskRegistry()
@@ -289,6 +281,4 @@ function createCodexHarnessAdapter(options: CodexHarnessAdapterOptions = {}): Ha
 	}
 }
 
-export { historyToCodexInput } from "#/history.ts"
 export { createCodexHarnessAdapter }
-export type { CodexHarnessAdapterOptions }

@@ -26,11 +26,9 @@ const TokenResponseSchema = z.object({
 
 /** Resolved Codex authentication, headers, and endpoint base URL. */
 interface ResolvedCodexAuth {
-	mode: "api-key" | "chatgpt"
 	baseUrl: string
 	bearer: string
 	accountId?: string
-	fedramp?: boolean
 }
 
 interface CodexOauthTokenResult {
@@ -166,7 +164,6 @@ async function resolveOauthCredential(
 		})
 	}
 	return {
-		mode: "chatgpt",
 		baseUrl: CHATGPT_BASE_URL,
 		bearer: accessToken,
 		accountId: providerAccountId ?? extractJwtClaims(accessToken).providerAccountId
@@ -186,10 +183,10 @@ function resolveCodexCredential(
 ): Promise<ResolvedCodexAuth> {
 	if (credential.type === "api_key") {
 		const baseUrl = (credential.baseUrl ?? OPENAI_API_BASE_URL).replace(/\/$/u, "")
-		return Promise.resolve({ mode: "api-key", baseUrl, bearer: credential.apiKey })
+		return Promise.resolve({ baseUrl, bearer: credential.apiKey })
 	}
 	return resolveOauthCredential(credential, fetchImpl)
 }
 
-export { refreshChatGptToken, resolveCodexCredential, startChatGptLogin }
-export type { CodexOauthTokenResult, ResolvedCodexAuth }
+export { resolveCodexCredential, startChatGptLogin }
+export type { ResolvedCodexAuth }
