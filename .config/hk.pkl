@@ -27,6 +27,23 @@ local linters = new Mapping<String, Step> {
 		check_diff = null
 		fix = "pnpm exec oxfmt -c .config/oxfmt/config.json --write {{files}}"
 	}
+	["fallow"] = new Step {
+		depends = List("oxfmt")
+		glob = List(
+			"**/*.ts",
+			"**/*.tsx",
+			"**/*.js",
+			"**/*.jsx",
+			"**/*.mjs",
+			"**/*.cjs",
+			"**/*.css",
+			"**/package.json",
+			"**/tsconfig.json",
+			"pnpm-workspace.yaml",
+			".config/fallow/**"
+		)
+		check = "pnpm exec fallow -c .config/fallow/config.json --only dead-code,dupes --no-cache --fail-on-issues"
+	}
 	["ast-grep"] = new Step {
 		glob = List(
 			".github/workflows/*.yml",

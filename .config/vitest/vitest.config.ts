@@ -33,7 +33,6 @@ const projects: TestProjectConfiguration[] = [
 	})
 ]
 
-export { definePackageProject }
 export default defineConfig({
 	root: fileURLToPath(new URL("../..", import.meta.url)),
 	test: {
