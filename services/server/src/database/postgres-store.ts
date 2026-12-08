@@ -6,7 +6,6 @@ import {
 	type CreateAccountInput,
 	type CreateConversationInput,
 	toProviderAccount,
-	type UpdateAccountTokensInput,
 	type UpdateConversationInput
 } from "#/database/store.ts"
 import { asc, desc, eq, sql } from "drizzle-orm"
@@ -19,6 +18,7 @@ import {
 	ModelId,
 	Provider,
 	type ProviderAccount,
+	type ProviderAccountOauthTokens,
 	ProviderAuthType
 } from "@cantos/core"
 
@@ -90,7 +90,7 @@ class PostgresStore implements CantosStore {
 		return toProviderAccount(mapAccountRow(row))
 	}
 
-	async updateAccountTokens(id: string, tokens: UpdateAccountTokensInput): Promise<void> {
+	async updateAccountTokens(id: string, tokens: ProviderAccountOauthTokens): Promise<void> {
 		const existing = await this.getAccount(id)
 		if (existing === undefined) {
 			return

@@ -9,11 +9,11 @@ const Settings = z.object({
 type Settings = z.infer<typeof Settings>
 
 /** Parses singleplayer server configuration from environment variables. */
-function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
+function loadSettings(): Settings {
 	return Settings.parse({
-		port: env.PORT,
-		host: env.HOST,
-		databaseUrl: env.DATABASE_URL
+		port: process.env.PORT,
+		host: process.env.HOST,
+		databaseUrl: process.env.DATABASE_URL
 	})
 }
 

@@ -7,6 +7,7 @@ import type {
 	ModelId,
 	Provider,
 	ProviderAccount,
+	ProviderAccountOauthTokens,
 	ProviderAuthType
 } from "@cantos/core"
 
@@ -32,13 +33,6 @@ interface CreateAccountInput {
 	credentials: StoredAccountCredentials
 }
 
-interface UpdateAccountTokensInput {
-	accessToken: string
-	refreshToken?: string
-	expiresAt?: number
-	providerAccountId?: string
-}
-
 interface CreateConversationInput {
 	title?: string
 	defaultAccountId?: string
@@ -57,7 +51,7 @@ interface CantosStore {
 	listAccounts: () => Promise<ProviderAccount[]>
 	getAccount: (id: string) => Promise<AccountRecord | undefined>
 	createAccount: (input: CreateAccountInput) => Promise<ProviderAccount>
-	updateAccountTokens: (id: string, tokens: UpdateAccountTokensInput) => Promise<void>
+	updateAccountTokens: (id: string, tokens: ProviderAccountOauthTokens) => Promise<void>
 	deleteAccount: (id: string) => Promise<boolean>
 
 	listConversations: () => Promise<Conversation[]>
@@ -82,11 +76,4 @@ function toProviderAccount(record: AccountRecord): ProviderAccount {
 }
 
 export { toProviderAccount }
-export type {
-	AccountRecord,
-	CantosStore,
-	CreateAccountInput,
-	CreateConversationInput,
-	UpdateAccountTokensInput,
-	UpdateConversationInput
-}
+export type { AccountRecord, CantosStore, CreateAccountInput, CreateConversationInput, UpdateConversationInput }
