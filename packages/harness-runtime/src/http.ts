@@ -70,14 +70,6 @@ interface FetchWithRetryOptions {
 	fetchImpl?: typeof fetch
 }
 
-function resolveRetryAfterMs(
-	headers: Headers,
-	getRetryAfterMs?: (headers: Headers) => number | undefined
-): number | undefined {
-	const custom = getRetryAfterMs?.(headers)
-	return custom !== undefined && Number.isFinite(custom) && custom >= 0 ? custom : parseRetryAfterMs(headers)
-}
-
 /**
  * Sends an HTTP request with retry and backoff for transient failures.
  *
@@ -91,7 +83,7 @@ function resolveRetryAfterMs(
 async function fetchWithRetry(options: FetchWithRetryOptions): Promise<Response> {
 	const policy: RetryPolicy = { ...DEFAULT_RETRY_POLICY, ...options.retry }
 	const maxRetries = Math.max(0, policy.maxRetries)
-	const { body: rawBody } = options
+	const { body: rawBody, signal } = options
 	let body: string | Uint8Array<ArrayBuffer> | undefined = ArrayBuffer.isView(rawBody) ? undefined : rawBody
 	if (ArrayBuffer.isView(rawBody)) {
 		body =
@@ -99,16 +91,11 @@ async function fetchWithRetry(options: FetchWithRetryOptions): Promise<Response>
 				? new Uint8Array(rawBody.buffer, rawBody.byteOffset, rawBody.byteLength)
 				: new Uint8Array(rawBody)
 	}
-	const init: RequestInit = {
-		method: options.method ?? "POST",
-		headers: options.headers,
-		body,
-		signal: options.signal
-	}
+	const init: RequestInit = { method: options.method ?? "POST", headers: options.headers, body, signal }
 
 	for (let attempt = 0; ; attempt += 1) {
 		const response = await (options.fetchImpl ?? fetch)(options.url, init).catch((error: unknown) => {
-			if (attempt >= maxRetries || options.signal?.aborted === true) {
+			if (attempt >= maxRetries || signal?.aborted === true) {
 				throw error
 			}
 		})
@@ -117,8 +104,12 @@ async function fetchWithRetry(options: FetchWithRetryOptions): Promise<Response>
 			if (response.ok) {
 				return response
 			}
-			options.signal?.throwIfAborted()
-			const retryAfterMs = resolveRetryAfterMs(response.headers, options.getRetryAfterMs)
+			signal?.throwIfAborted()
+			const custom = options.getRetryAfterMs?.(response.headers)
+			const retryAfterMs =
+				custom !== undefined && Number.isFinite(custom) && custom >= 0
+					? custom
+					: parseRetryAfterMs(response.headers)
 			const canRetry = options.shouldRetry?.(response) ?? RETRYABLE_STATUSES.has(response.status)
 			if (
 				!canRetry ||
@@ -130,9 +121,9 @@ async function fetchWithRetry(options: FetchWithRetryOptions): Promise<Response>
 			await response.body?.cancel().catch(() => undefined)
 			delayMs = retryAfterMs ?? delayMs
 		}
-		options.signal?.throwIfAborted()
+		signal?.throwIfAborted()
 		if (delayMs > 0) {
-			await setTimeout(delayMs, undefined, { signal: options.signal })
+			await setTimeout(delayMs, undefined, { signal })
 		}
 	}
 }

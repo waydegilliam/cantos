@@ -14,13 +14,6 @@ function sortedUnion(left: Iterable<string>, right: Iterable<string>): string[] 
 	return [...new Set([...left, ...right])].toSorted()
 }
 
-function resolveToolKey(entry: Record<string, unknown>, idx: number): string {
-	if (typeof entry.name === "string") {
-		return entry.name
-	}
-	return typeof entry.type === "string" ? entry.type : `#${idx}`
-}
-
 function indexToolsByName(raw: unknown): Map<string, Record<string, unknown>> {
 	const map = new Map<string, Record<string, unknown>>()
 	if (!Array.isArray(raw)) {
@@ -28,26 +21,16 @@ function indexToolsByName(raw: unknown): Map<string, Record<string, unknown>> {
 	}
 	for (const [idx, entry] of raw.entries()) {
 		if (isPlainRecord(entry)) {
-			map.set(resolveToolKey(entry, idx), entry)
+			let name = `#${idx}`
+			if (typeof entry.name === "string") {
+				;({ name } = entry)
+			} else if (typeof entry.type === "string") {
+				name = entry.type
+			}
+			map.set(name, entry)
 		}
 	}
 	return map
-}
-
-function isSameAsRoundOne(
-	diffs: ReadonlyMap<string, ConformanceDiff>,
-	meta: { roundIdx: number; r1Key: string },
-	pair: { upstream: unknown; emulated: unknown }
-): boolean {
-	if (meta.roundIdx === 0) {
-		return false
-	}
-	const prev = diffs.get(meta.r1Key)
-	return (
-		prev !== undefined &&
-		isDeepStrictEqual(prev.upstream, pair.upstream) &&
-		isDeepStrictEqual(prev.emulated, pair.emulated)
-	)
 }
 
 function recordRoundDiff(
@@ -55,10 +38,18 @@ function recordRoundDiff(
 	meta: { roundIdx: number; prefix: string; r1Key: string },
 	pair: { upstream: unknown; emulated: unknown }
 ): void {
-	if (!isSameAsRoundOne(diffs, meta, pair)) {
-		const key = `${meta.prefix}${meta.r1Key}`
-		diffs.set(key, { key, upstream: pair.upstream, emulated: pair.emulated })
+	if (meta.roundIdx > 0) {
+		const prev = diffs.get(meta.r1Key)
+		if (
+			prev !== undefined &&
+			isDeepStrictEqual(prev.upstream, pair.upstream) &&
+			isDeepStrictEqual(prev.emulated, pair.emulated)
+		) {
+			return
+		}
 	}
+	const key = `${meta.prefix}${meta.r1Key}`
+	diffs.set(key, { key, upstream: pair.upstream, emulated: pair.emulated })
 }
 
 function diffToolCatalog(

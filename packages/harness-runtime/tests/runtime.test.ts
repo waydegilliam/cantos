@@ -14,24 +14,20 @@ import { describe, expect, it } from "vitest"
 
 import type { HarnessToolEnvironment, ResponseStreamEvent, ResponseUsage } from "@cantos/core"
 
-function streamFromChunks(chunks: readonly string[]): ReadableStream<Uint8Array<ArrayBuffer>> {
-	const encoder = new TextEncoder()
-	return new ReadableStream({
-		start(controller) {
-			for (const chunk of chunks) {
-				controller.enqueue(encoder.encode(chunk))
-			}
-			controller.close()
-		}
-	})
-}
-
 describe("parseSseStream", () => {
 	it("parses chunked SSE frames with multi-line data and comments", async () => {
-		const body = streamFromChunks([
-			': keepalive\n\nevent: message_start\ndata: {"a":1}\n',
-			"\ndata: line1\ndata: line2\nid: 42\n\n"
-		])
+		const encoder = new TextEncoder()
+		const body = new ReadableStream<Uint8Array<ArrayBuffer>>({
+			start(controller) {
+				for (const chunk of [
+					': keepalive\n\nevent: message_start\ndata: {"a":1}\n',
+					"\ndata: line1\ndata: line2\nid: 42\n\n"
+				]) {
+					controller.enqueue(encoder.encode(chunk))
+				}
+				controller.close()
+			}
+		})
 		const events = []
 		for await (const event of parseSseStream(body)) {
 			events.push(event)

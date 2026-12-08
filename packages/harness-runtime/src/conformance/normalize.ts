@@ -30,17 +30,6 @@ const TRANSPORT_NOISE_HEADERS = new Set([
 
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu
 
-function decodeBodyBytes(raw: Uint8Array, contentEncoding: string | undefined): string {
-	const enc = contentEncoding?.toLowerCase().trim()
-	if (enc === "gzip") {
-		return gunzipSync(raw).toString("utf8")
-	}
-	if (enc === "zstd") {
-		return zstdDecompressSync(raw).toString("utf8")
-	}
-	return Buffer.from(raw).toString("utf8")
-}
-
 /**
  * Decodes a plain, gzip, or zstd-compressed JSON request body into a record.
  *
@@ -54,7 +43,19 @@ function decodeJsonRequestBody(
 	if (body === null || body === undefined) {
 		return {}
 	}
-	const text = typeof body === "string" ? body : decodeBodyBytes(body, contentEncoding)
+	let text = ""
+	if (typeof body === "string") {
+		text = body
+	} else {
+		const enc = contentEncoding?.toLowerCase().trim()
+		if (enc === "gzip") {
+			text = gunzipSync(body).toString("utf8")
+		} else if (enc === "zstd") {
+			text = zstdDecompressSync(body).toString("utf8")
+		} else {
+			text = Buffer.from(body).toString("utf8")
+		}
+	}
 	if (text.trim().length === 0) {
 		return {}
 	}
@@ -62,7 +63,7 @@ function decodeJsonRequestBody(
 	return isPlainRecord(parsed) ? parsed : { _raw: parsed }
 }
 
-function replacePathTokens(value: string, opts: NormalizeRequestOptions): string {
+function normalizeStringValue(value: string, opts: NormalizeRequestOptions, replaceDate: boolean): string {
 	const replacements: [string, string][] = []
 	if (opts.cwd !== undefined && opts.cwd.length > 0) {
 		replacements.push([opts.cwd, "<cwd>"], [opts.cwd.replaceAll("/", "-"), "<cwd-slug>"])
@@ -76,11 +77,7 @@ function replacePathTokens(value: string, opts: NormalizeRequestOptions): string
 	for (const [token, placeholder] of replacements) {
 		out = out.replaceAll(token, placeholder)
 	}
-	return out
-}
-
-function normalizeStringValue(value: string, opts: NormalizeRequestOptions, replaceDate: boolean): string {
-	let out = replacePathTokens(value, opts).replaceAll(UUID_PATTERN, "<uuid>")
+	out = out.replaceAll(UUID_PATTERN, "<uuid>")
 	if (replaceDate) {
 		const today = opts.today ?? new Date().toISOString().slice(0, 10)
 		out = out.replaceAll(today, "<date>")
@@ -109,16 +106,6 @@ function normalizeJsonValue(value: unknown, opts: NormalizeRequestOptions): unkn
 	return isPlainRecord(value) ? normalizeRecord(value, opts) : value
 }
 
-function normalizeHeaderValue(key: string, rawValue: string, opts: NormalizeRequestOptions): string {
-	if (key === "authorization") {
-		return rawValue.startsWith("Bearer ") ? "Bearer <token>" : "<auth>"
-	}
-	if (key === "x-api-key") {
-		return "<api-key>"
-	}
-	return normalizeStringValue(rawValue, opts, false)
-}
-
 function normalizeHeaders(
 	rawHeaders: Readonly<Record<string, string>>,
 	opts: NormalizeRequestOptions
@@ -127,7 +114,15 @@ function normalizeHeaders(
 	for (const [rawKey, rawValue] of Object.entries(rawHeaders)) {
 		const key = rawKey.toLowerCase()
 		if (!TRANSPORT_NOISE_HEADERS.has(key)) {
-			entries.push([key, normalizeHeaderValue(key, rawValue, opts)])
+			let value = ""
+			if (key === "authorization") {
+				value = rawValue.startsWith("Bearer ") ? "Bearer <token>" : "<auth>"
+			} else if (key === "x-api-key") {
+				value = "<api-key>"
+			} else {
+				value = normalizeStringValue(rawValue, opts, false)
+			}
+			entries.push([key, value])
 		}
 	}
 	return Object.fromEntries(entries.toSorted(([left], [right]) => left.localeCompare(right)))

@@ -47,10 +47,6 @@ const HTML_ESCAPES: Record<string, string> = {
 	"'": "&#39;"
 }
 
-function escapeHtml(raw: string): string {
-	return raw.replaceAll(/[&<>"']/gu, (ch) => HTML_ESCAPES[ch] ?? ch)
-}
-
 function sendResponse(res: ServerResponse, reply: { status: number; body: string; contentType?: string }): void {
 	res.writeHead(reply.status, { "content-type": reply.contentType ?? "text/plain", connection: "close" }).end(
 		reply.body
@@ -96,9 +92,10 @@ function handleOauthCallbackRequest(
 	const errorParam = url.searchParams.get("error")
 	if (errorParam !== null) {
 		const detail = url.searchParams.get("error_description") ?? errorParam
+		const escapedDetail = detail.replaceAll(/[&<>"']/gu, (ch) => HTML_ESCAPES[ch] ?? ch)
 		sendResponse(res, {
 			status: 400,
-			body: `<html><body><h1>Login failed</h1><p>${escapeHtml(detail)}</p></body></html>`,
+			body: `<html><body><h1>Login failed</h1><p>${escapedDetail}</p></body></html>`,
 			contentType: HTML_CONTENT_TYPE
 		})
 		ctx.reject(new Error(`OAuth login rejected: ${detail}`))

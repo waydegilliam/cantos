@@ -17,26 +17,6 @@ interface StartCommandResult {
 	result?: HarnessToolExecResult
 }
 
-function recordTaskResult(info: BackgroundTaskInfo, result: HarnessToolExecResult): HarnessToolExecResult {
-	info.status = result.exitCode === 0 ? "completed" : "failed"
-	info.stdout = result.stdout
-	info.stderr = result.stderr
-	info.exitCode = result.exitCode
-	return result
-}
-
-async function raceWithYield(
-	execPromise: Promise<HarnessToolExecResult>,
-	yieldMs: number
-): Promise<HarnessToolExecResult | undefined> {
-	const ac = new AbortController()
-	try {
-		return await Promise.race([execPromise, delay(yieldMs, undefined, { signal: ac.signal })])
-	} finally {
-		ac.abort()
-	}
-}
-
 /**
  * Tracks backgrounded shell commands over `HarnessToolEnvironment`.
  *
@@ -47,18 +27,6 @@ async function raceWithYield(
 class BackgroundTaskRegistry {
 	readonly #tasks = new Map<string, BackgroundTaskInfo>()
 	#nextId = 1
-
-	#createTask(): BackgroundTaskInfo {
-		const info: BackgroundTaskInfo = {
-			id: `task_${this.#nextId}`,
-			status: "running",
-			stdout: "",
-			stderr: ""
-		}
-		this.#nextId += 1
-		this.#tasks.set(info.id, info)
-		return info
-	}
 
 	/**
 	 * Runs a shell command in `env` and either returns its result inline or yields
@@ -76,7 +44,15 @@ class BackgroundTaskRegistry {
 		command: string,
 		opts: { cwd?: string; timeoutMs?: number; yieldAfterMs?: number; forceBackground?: boolean } = {}
 	): Promise<StartCommandResult> {
-		const info = this.#createTask()
+		const info: BackgroundTaskInfo = {
+			id: `task_${this.#nextId}`,
+			status: "running",
+			stdout: "",
+			stderr: ""
+		}
+		this.#nextId += 1
+		this.#tasks.set(info.id, info)
+
 		const execPromise = env
 			.exec(command, { cwd: opts.cwd, timeoutMs: opts.timeoutMs })
 			.catch((error: unknown): HarnessToolExecResult => ({
@@ -84,15 +60,29 @@ class BackgroundTaskRegistry {
 				stderr: error instanceof Error ? error.message : String(error),
 				exitCode: 1
 			}))
-			.then((result) => recordTaskResult(info, result))
+			.then((result) => {
+				info.status = result.exitCode === 0 ? "completed" : "failed"
+				info.stdout = result.stdout
+				info.stderr = result.stderr
+				info.exitCode = result.exitCode
+				return result
+			})
 
 		if (opts.forceBackground !== true) {
-			const result =
-				opts.yieldAfterMs !== undefined && opts.yieldAfterMs > 0
-					? await raceWithYield(execPromise, opts.yieldAfterMs)
-					: await execPromise
-			if (result !== undefined) {
-				return { completed: true, taskId: info.id, result }
+			if (opts.yieldAfterMs === undefined || opts.yieldAfterMs <= 0) {
+				return { completed: true, taskId: info.id, result: await execPromise }
+			}
+			const ac = new AbortController()
+			try {
+				const result = await Promise.race([
+					execPromise,
+					delay(opts.yieldAfterMs, undefined, { signal: ac.signal })
+				])
+				if (result !== undefined) {
+					return { completed: true, taskId: info.id, result }
+				}
+			} finally {
+				ac.abort()
 			}
 		}
 

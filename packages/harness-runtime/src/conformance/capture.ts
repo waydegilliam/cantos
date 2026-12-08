@@ -47,18 +47,6 @@ async function runCli(
 	return { stdout, stderr }
 }
 
-function flattenHeaders(raw: IncomingMessage["headers"]): Record<string, string> {
-	const out: Record<string, string> = {}
-	for (const [key, value] of Object.entries(raw)) {
-		if (typeof value === "string") {
-			out[key] = value
-		} else if (Array.isArray(value)) {
-			out[key] = value.join(", ")
-		}
-	}
-	return out
-}
-
 /**
  * Reads `--version` output from an installed CLI binary, returning `"unknown"` on failure.
  *
@@ -114,7 +102,14 @@ async function recordCapturedRequest(
 	opts: { cwd: string; configDir: string }
 ): Promise<CapturedHttpRequest> {
 	const url = new URL(req.url ?? "/", "http://127.0.0.1")
-	const headers = flattenHeaders(req.headers)
+	const headers: Record<string, string> = {}
+	for (const [key, value] of Object.entries(req.headers)) {
+		if (typeof value === "string") {
+			headers[key] = value
+		} else if (Array.isArray(value)) {
+			headers[key] = value.join(", ")
+		}
+	}
 	const body = decodeJsonRequestBody(await buffer(req), headers["content-encoding"])
 	return normalizeCapturedRequest(
 		{ round, method: req.method ?? "POST", path: `${url.pathname}${url.search}`, headers, body },
@@ -192,10 +187,6 @@ function readMiseToolVersion(miseTomlPath: string, toolName: string): string {
 	return version
 }
 
-function extractRawBody(body: RequestInit["body"]): string | Uint8Array | undefined {
-	return typeof body === "string" || body instanceof Uint8Array ? body : undefined
-}
-
 function headersToRecord(raw: RequestInit["headers"]): Record<string, string> {
 	if (raw === undefined) {
 		return {}
@@ -215,13 +206,6 @@ function headersToRecord(raw: RequestInit["headers"]): Record<string, string> {
 	return out
 }
 
-function resolveFetchUrlString(input: Parameters<typeof fetch>[0]): string {
-	if (typeof input === "string") {
-		return input
-	}
-	return input instanceof URL ? input.toString() : input.url
-}
-
 /**
  * Captures and normalizes an outgoing `fetch(input, init)` call for offline conformance tests.
  *
@@ -239,10 +223,10 @@ function captureFetchRequest(
 	rawBody: string | Uint8Array | undefined
 	normalized: CapturedHttpRequest
 } {
-	const urlStr = resolveFetchUrlString(input)
+	const urlStr = input instanceof Request ? input.url : String(input)
 	const url = new URL(urlStr)
 	const headers = headersToRecord(init?.headers)
-	const rawBody = extractRawBody(init?.body)
+	const rawBody = typeof init?.body === "string" || init?.body instanceof Uint8Array ? init.body : undefined
 	const body = decodeJsonRequestBody(rawBody, headers["content-encoding"])
 	const normalized = normalizeCapturedRequest(
 		{
