@@ -8,7 +8,7 @@ import {
 } from "#/client/subscription-wire.ts"
 
 import type { ResponseUsage } from "@cantos/core"
-import { compressGzip, fetchWithRetry, type RetryPolicy } from "@cantos/harness-runtime"
+import { compressGzip, fetchWithRetry } from "@cantos/harness-runtime"
 
 const GZIP_MIN_BODY_BYTES = 4096
 
@@ -48,7 +48,6 @@ interface ClaudeToolDefinition {
 	name: string
 	description: string
 	input_schema: Record<string, unknown>
-	defer_loading?: boolean
 }
 
 interface ClaudeStreamCallbacks {
@@ -74,11 +73,9 @@ interface SendClaudeMessageOptions {
 	system: readonly SystemBlock[]
 	messages: readonly ClaudeMessage[]
 	tools: readonly ClaudeToolDefinition[]
-	thinkingBudget?: number
 	effort?: "low" | "medium" | "high" | "max"
 	disableThinking?: boolean
 	signal?: AbortSignal
-	retry?: Partial<RetryPolicy>
 	fetchImpl?: typeof fetch
 	callbacks?: ClaudeStreamCallbacks
 }
@@ -99,10 +96,7 @@ function buildRequestBody(options: SendClaudeMessageOptions): {
 		output_config: { effort: options.effort ?? "medium" }
 	}
 	if (options.disableThinking !== true) {
-		payload.thinking =
-			options.thinkingBudget !== undefined && options.thinkingBudget > 0
-				? { type: "enabled", budget_tokens: options.thinkingBudget }
-				: { type: "adaptive", display: "omitted" }
+		payload.thinking = { type: "adaptive", display: "omitted" }
 	}
 	if (options.auth.mode === "subscription") {
 		const wireBody = encodeSubscriptionWireBody(payload, options.messages, {
@@ -160,7 +154,6 @@ async function streamClaudeMessage(options: SendClaudeMessageOptions): Promise<C
 		},
 		body,
 		signal: options.signal,
-		retry: options.retry,
 		getRetryAfterMs: parseAnthropicRetryAfterMs,
 		shouldRetry: shouldRetryAnthropicResponse,
 		fetchImpl: options.fetchImpl
@@ -177,10 +170,7 @@ export type {
 	ClaudeMessage,
 	ClaudeMessageResult,
 	ClaudeStreamCallbacks,
-	ClaudeTextBlock,
-	ClaudeThinkingBlock,
 	ClaudeToolDefinition,
 	ClaudeToolResultBlock,
-	ClaudeToolUseBlock,
-	SendClaudeMessageOptions
+	ClaudeToolUseBlock
 }

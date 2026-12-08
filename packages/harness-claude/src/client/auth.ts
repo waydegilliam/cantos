@@ -186,10 +186,5 @@ async function resolveClaudeCredential(
 	}
 }
 
-export {
-	completeClaudeSubscriptionLogin,
-	refreshClaudeOauthToken,
-	resolveClaudeCredential,
-	startClaudeSubscriptionLogin
-}
-export type { ClaudeOauthTokenResult, ResolvedClaudeAuth }
+export { completeClaudeSubscriptionLogin, resolveClaudeCredential, startClaudeSubscriptionLogin }
+export type { ResolvedClaudeAuth }

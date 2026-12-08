@@ -15,7 +15,6 @@ const GZIP_PADDING_LENGTHS = 257
 interface SubscriptionIdentity {
 	installId?: string
 	accountUuid?: string
-	userId?: string
 	version?: string
 }
 
@@ -76,9 +75,6 @@ function computeDeviceId(identity: SubscriptionIdentity, sessionId: string): str
  * affinity across multi-round turns.
  */
 function buildSubscriptionMetadata(identity: SubscriptionIdentity, sessionId: string): { user_id: string } {
-	if (identity.userId !== undefined && identity.userId.length > 0) {
-		return { user_id: identity.userId }
-	}
 	const payload: Record<string, string> = {
 		device_id: computeDeviceId(identity, sessionId),
 		session_id: sessionId
@@ -228,8 +224,7 @@ export {
 	canonicalStringify,
 	CLAUDE_CODE_VERSION,
 	CLAUDE_IDENTITY,
-	computeFingerprint,
 	encodeSubscriptionWireBody,
 	padForGzip
 }
-export type { ClaudeMessageLike, SubscriptionIdentity, SystemBlock }
+export type { SubscriptionIdentity, SystemBlock }

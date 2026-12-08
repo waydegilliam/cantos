@@ -38,12 +38,12 @@ Emulated **Claude Code** TypeScript harness adapter implementing `@cantos/core`'
 | Pinned system prompt & tool schemas              | **Implemented**     | SHA-256 verified against `prompts/upstream.json` in `tests/claude.test.ts`.                                  |
 | Multi-round tool loop                            | **Implemented**     | Up to `MAX_TOOL_ROUNDS = 48`, abortable via `AbortSignal`.                                                   |
 | Cross-provider history replay                    | **Implemented**     | `historyToClaudeMessages` translates Codex/unified items; preserves Claude `thinking.signature`.             |
-| Compaction                                       | **Not wired**       | `prompts/compact.md` (`loadCompactPrompt`) is bundled, but auto-compaction is not triggered yet.             |
+| Compaction                                       | **Not implemented** | Auto-compaction is not wired yet.                                                                            |
 | Prompt caching                                   | **Partial**         | Static system blocks retain `cache_control: ephemeral`; dynamic message breakpoints are not managed yet.     |
 | Live token streaming                             | **Buffered**        | `adapter.ts` currently buffers per-round deltas in `queuedEvents` and yields after each HTTP round finishes. |
 | Permissions / HITL approvals                     | **Not implemented** | Tools execute immediately inside `HarnessToolEnvironment`.                                                   |
 | MCP client                                       | **Not implemented** | Planned via minimal loopback `cantos-mcp` in Phase 2.                                                        |
-| Local `~/.claude` memory & `CLAUDE.md` discovery | **Not implemented** | Only optional static `extraInstructions` is appended to `# Environment`.                                     |
+| Local `~/.claude` memory & `CLAUDE.md` discovery | **Not implemented** | Not wired yet.                                                                                               |
 
 ## Upstream Conformance Testing
 

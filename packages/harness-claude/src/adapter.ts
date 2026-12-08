@@ -21,18 +21,13 @@ import {
 	type ResponseStreamEvent,
 	type ResponseUsage
 } from "@cantos/core"
-import { BackgroundTaskRegistry, type RetryPolicy } from "@cantos/harness-runtime"
+import { BackgroundTaskRegistry } from "@cantos/harness-runtime"
 
 const DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
 const DEFAULT_MAX_TOKENS = 128_000
 const MAX_TOOL_ROUNDS = 48
 
 interface ClaudeHarnessAdapterOptions {
-	defaultModel?: string
-	maxTokens?: number
-	toolNames?: readonly string[]
-	extraInstructions?: string
-	retry?: Partial<RetryPolicy>
 	fetchImpl?: typeof fetch
 }
 
@@ -118,8 +113,6 @@ interface ClaudeRunState {
 	run: HarnessRunContext
 	model: ModelId
 	provider: ConversationItemProvider
-	maxTokens: number
-	adapterOptions: ClaudeHarnessAdapterOptions
 	fetchImpl: typeof fetch
 	tasks: BackgroundTaskRegistry
 	totalUsage: ResponseUsage
@@ -152,14 +145,13 @@ async function* runOneClaudeRound(
 		auth: session.auth,
 		sessionId: state.run.conversationId,
 		model: state.model,
-		maxTokens: state.maxTokens,
+		maxTokens: DEFAULT_MAX_TOKENS,
 		system: session.system,
 		messages: session.messages,
 		tools: session.tools,
 		effort: effortForThinkingLevel(state.run.thinking),
 		disableThinking: state.run.thinking === "none",
 		signal: state.run.abortSignal,
-		retry: state.adapterOptions.retry,
 		fetchImpl: state.fetchImpl,
 		callbacks: createStreamCallbacks(queuedEvents, state.provider)
 	})
@@ -181,11 +173,8 @@ async function* runOneClaudeRound(
 async function* runClaudeRounds(state: ClaudeRunState): AsyncGenerator<ResponseStreamEvent, "completed" | "cancelled"> {
 	const session: ClaudeSession = {
 		auth: await resolveClaudeCredential(state.run.credential, state.fetchImpl),
-		system: buildClaudeSystemBlocks({
-			workspaceDir: state.run.virtualEnv.rootDir,
-			extraInstructions: state.adapterOptions.extraInstructions
-		}),
-		tools: getNativeClaudeTools(state.adapterOptions.toolNames),
+		system: buildClaudeSystemBlocks({ workspaceDir: state.run.virtualEnv.rootDir }),
+		tools: getNativeClaudeTools(),
 		messages: historyToClaudeMessages(state.run.history)
 	}
 	for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
@@ -216,14 +205,11 @@ function formatErrorEvent(run: HarnessRunContext, totalUsage: ResponseUsage, err
 async function* streamClaudeResponse(
 	run: HarnessRunContext,
 	deps: {
-		defaultModel: string
-		maxTokens: number
-		options: ClaudeHarnessAdapterOptions
 		fetchImpl: typeof fetch
 		tasks: BackgroundTaskRegistry
 	}
 ): AsyncGenerator<ResponseStreamEvent> {
-	const model = ModelId.parse(run.model ?? deps.defaultModel)
+	const model = ModelId.parse(run.model ?? DEFAULT_CLAUDE_MODEL)
 	const provider: ConversationItemProvider = { type: "claude", model, account_id: run.accountId }
 	const totalUsage: ResponseUsage = {}
 	yield {
@@ -240,8 +226,6 @@ async function* streamClaudeResponse(
 			run,
 			model,
 			provider,
-			maxTokens: deps.maxTokens,
-			adapterOptions: deps.options,
 			fetchImpl: deps.fetchImpl,
 			tasks: deps.tasks,
 			totalUsage
@@ -261,9 +245,6 @@ async function* streamClaudeResponse(
  */
 function createClaudeHarnessAdapter(options: ClaudeHarnessAdapterOptions = {}): HarnessAdapter {
 	const deps = {
-		defaultModel: options.defaultModel ?? DEFAULT_CLAUDE_MODEL,
-		maxTokens: options.maxTokens ?? DEFAULT_MAX_TOKENS,
-		options,
 		fetchImpl: options.fetchImpl ?? fetch,
 		tasks: new BackgroundTaskRegistry()
 	}
@@ -273,6 +254,4 @@ function createClaudeHarnessAdapter(options: ClaudeHarnessAdapterOptions = {}): 
 	}
 }
 
-export { historyToClaudeMessages } from "#/history.ts"
 export { createClaudeHarnessAdapter }
-export type { ClaudeHarnessAdapterOptions }

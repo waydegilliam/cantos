@@ -13,8 +13,7 @@ const MAX_OUTPUT_CHARS = 30_000
 const ClaudeToolDefinitionSchema = z.object({
 	name: z.string(),
 	description: z.string(),
-	input_schema: z.record(z.string(), z.unknown()),
-	defer_loading: z.boolean().optional()
+	input_schema: z.record(z.string(), z.unknown())
 })
 
 const cache: { upstreamTools?: ClaudeToolDefinition[] } = {}
@@ -224,5 +223,4 @@ async function executeClaudeTool(
 	}
 }
 
-export { executeClaudeTool, getNativeClaudeTools, loadUpstreamToolDefinitions, UPSTREAM_TOOLS_PATH }
-export type { ClaudeToolExecResult }
+export { executeClaudeTool, getNativeClaudeTools }

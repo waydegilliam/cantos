@@ -1,11 +1,7 @@
-import {
-	canonicalStringify,
-	CLAUDE_IDENTITY,
-	createClaudeHarnessAdapter,
-	encodeSubscriptionWireBody,
-	getNativeClaudeTools,
-	xxh64
-} from "#/index.ts"
+import { createClaudeHarnessAdapter } from "#/adapter.ts"
+import { canonicalStringify, CLAUDE_IDENTITY, encodeSubscriptionWireBody } from "#/client/subscription-wire.ts"
+import { xxh64 } from "#/client/xxh64.ts"
+import { getNativeClaudeTools } from "#/tools/registry.ts"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"

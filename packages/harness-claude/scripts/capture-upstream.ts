@@ -171,4 +171,4 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.fi
 	console.log(`Captured ${fixture.requests.length} claude rounds (${fixture.cliVersion}) -> ${outPath}`)
 }
 
-export { captureClaudeUpstreamRequests, CLAUDE_MODEL, CLAUDE_PROMPT }
+export { captureClaudeUpstreamRequests }

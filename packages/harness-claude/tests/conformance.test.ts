@@ -1,4 +1,6 @@
-import { CLAUDE_CODE_VERSION, CLAUDE_IDENTITY, createClaudeHarnessAdapter, xxh64 } from "#/index.ts"
+import { createClaudeHarnessAdapter } from "#/adapter.ts"
+import { CLAUDE_CODE_VERSION, CLAUDE_IDENTITY } from "#/client/subscription-wire.ts"
+import { xxh64 } from "#/client/xxh64.ts"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { gunzipSync } from "node:zlib"
