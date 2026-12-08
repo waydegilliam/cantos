@@ -8,9 +8,9 @@ import {
 	listenLocal,
 	readCliVersion,
 	recordCapturedRequest,
+	runCaptureScript,
 	runCli,
 	runWithCaptureDirs,
-	writeGoldenFixture,
 	writeSseResponse
 } from "@cantos/harness-runtime"
 
@@ -164,11 +164,10 @@ function captureClaudeUpstreamRequests(): Promise<GoldenRequestsFixture> {
 	)
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.filename) {
-	const outPath = resolve(import.meta.dirname, "../upstream/golden-requests.json")
-	const fixture = await captureClaudeUpstreamRequests()
-	writeGoldenFixture(outPath, fixture)
-	console.log(`Captured ${fixture.requests.length} claude rounds (${fixture.cliVersion}) -> ${outPath}`)
-}
+await runCaptureScript({
+	scriptPath: import.meta.filename,
+	outPath: resolve(import.meta.dirname, "../upstream/golden-requests.json"),
+	capture: captureClaudeUpstreamRequests
+})
 
 export { captureClaudeUpstreamRequests }
