@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import type { ProviderAccountCredential } from "@cantos/core"
-import { generatePkce, startLoopbackCallbackServer } from "@cantos/harness-runtime"
+import { generatePkce, postOauthToken, startLoopbackCallbackServer } from "@cantos/harness-runtime"
 
 const AUTH_ISSUER = "https://auth.openai.com"
 const OAUTH_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
@@ -60,20 +60,19 @@ function extractJwtClaims(jwt: string | undefined): { providerAccountId?: string
 }
 
 async function exchangeOauthToken(
-	params: URLSearchParams,
-	doFetch: typeof fetch,
+	params: Record<string, string>,
+	fetchImpl: typeof fetch,
 	fallbackRefreshToken?: string
 ): Promise<CodexOauthTokenResult> {
-	const response = await doFetch(`${AUTH_ISSUER}/oauth/token`, {
-		method: "POST",
-		headers: { "content-type": "application/x-www-form-urlencoded" },
-		body: params.toString()
-	})
-	if (!response.ok) {
-		const detail = await response.text().catch(() => "")
-		throw new Error(`ChatGPT OAuth token request failed (${response.status}): ${detail}`)
-	}
-	const parsed = TokenResponseSchema.parse(await response.json())
+	const parsed = TokenResponseSchema.parse(
+		await postOauthToken({
+			url: `${AUTH_ISSUER}/oauth/token`,
+			encoding: "form",
+			params,
+			errorPrefix: "ChatGPT OAuth token request failed",
+			fetchImpl
+		})
+	)
 	const claims = extractJwtClaims(parsed.id_token ?? parsed.access_token)
 	return {
 		accessToken: parsed.access_token,
@@ -88,15 +87,19 @@ async function exchangeOauthToken(
  * Starts a ChatGPT / Codex OAuth PKCE loopback login flow on ports 1455/1457.
  *
  * Binds the local callback server before returning `authorizeUrl` so the
- * browser redirect cannot race listener startup, and verifies `state` on
- * callback before exchanging the code for tokens.
+ * browser redirect cannot race listener startup, and enforces `state` in the
+ * loopback server before exchanging the code for tokens.
  */
 async function startChatGptLogin(): Promise<{
 	authorizeUrl: string
 	complete: (timeoutMs?: number) => Promise<CodexOauthTokenResult>
 }> {
 	const pkce = generatePkce()
-	const server = await startLoopbackCallbackServer(CALLBACK_PATH, CALLBACK_PORTS)
+	const server = await startLoopbackCallbackServer({
+		callbackPath: CALLBACK_PATH,
+		expectedState: pkce.state,
+		preferredPorts: CALLBACK_PORTS
+	})
 	const url = new URL(`${AUTH_ISSUER}/oauth/authorize`)
 	url.search = new URLSearchParams({
 		response_type: "code",
@@ -114,17 +117,14 @@ async function startChatGptLogin(): Promise<{
 		authorizeUrl: url.toString(),
 		async complete(timeoutMs = 300_000) {
 			const callback = await server.waitForCallback(timeoutMs)
-			if (callback.state !== pkce.state) {
-				throw new Error("ChatGPT OAuth state mismatch")
-			}
 			return exchangeOauthToken(
-				new URLSearchParams({
+				{
 					grant_type: "authorization_code",
 					code: callback.code,
 					redirect_uri: server.redirectUri,
 					client_id: OAUTH_CLIENT_ID,
 					code_verifier: pkce.verifier
-				}),
+				},
 				fetch
 			)
 		}
@@ -150,11 +150,11 @@ async function resolveCodexCredential(
 	const expiresAt = credential.expiresAt ?? Number.POSITIVE_INFINITY
 	if (expiresAt <= Date.now() + REFRESH_MARGIN_MS && credential.refreshToken !== undefined) {
 		const refreshed = await exchangeOauthToken(
-			new URLSearchParams({
+			{
 				grant_type: "refresh_token",
 				refresh_token: credential.refreshToken,
 				client_id: OAUTH_CLIENT_ID
-			}),
+			},
 			fetchImpl,
 			credential.refreshToken
 		)

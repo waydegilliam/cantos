@@ -1,4 +1,5 @@
 import { createCodexHarnessAdapter } from "#/adapter.ts"
+import { resolveCodexCredential } from "#/client/auth.ts"
 import { TURN_STATE_HEADER } from "#/client/responses-stream.ts"
 import { historyToCodexInput } from "#/history.ts"
 import { executeApplyPatch } from "#/tools/apply-patch.ts"
@@ -204,5 +205,25 @@ describe("createCodexHarnessAdapter", () => {
 		)
 		expect(completed?.status).toBe("completed")
 		expect(completed?.usage).toMatchObject({ input_tokens: 190, output_tokens: 28, cached_tokens: 60 })
+	})
+
+	it("uses hardened OAuth token refresh (redirect: error and secret redaction)", async () => {
+		const captured: { init?: RequestInit } = {}
+		const mockRefreshFail: typeof fetch = (_input, init) => {
+			captured.init = init
+			return Promise.resolve(new Response("bad refresh_token=rt-codex-secret", { status: 400 }))
+		}
+		await expect(
+			resolveCodexCredential(
+				{
+					type: "oauth",
+					accessToken: "expired",
+					refreshToken: "rt-codex-secret",
+					expiresAt: Date.now() - 1000
+				},
+				mockRefreshFail
+			)
+		).rejects.toThrow("ChatGPT OAuth token request failed (400): bad refresh_token=[REDACTED]")
+		expect(captured.init?.redirect).toBe("error")
 	})
 })
