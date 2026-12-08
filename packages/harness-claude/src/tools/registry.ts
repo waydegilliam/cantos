@@ -19,27 +19,17 @@ const ClaudeToolDefinitionSchema = z.object({
 const cache: { upstreamTools?: ClaudeToolDefinition[] } = {}
 
 /**
- * Loads all pinned upstream Claude Code tool definitions from `tools/upstream.json`.
- *
- * Validates against `ClaudeToolDefinitionSchema` once and caches the result so
- * malformed upstream extractions fail fast on startup rather than mid-turn.
- */
-function loadUpstreamToolDefinitions(): ClaudeToolDefinition[] {
-	cache.upstreamTools ??= z
-		.array(ClaudeToolDefinitionSchema)
-		.parse(JSON.parse(readFileSync(UPSTREAM_TOOLS_PATH, "utf8")))
-	return cache.upstreamTools
-}
-
-/**
  * Selects the configured subset of native Claude Code tool definitions.
  *
  * Preserves the exact upstream catalog order and returns shallow clones so
  * schema-level conformance tests and prompt caches see stable tool ordering.
  */
 function getNativeClaudeTools(): ClaudeToolDefinition[] {
+	cache.upstreamTools ??= z
+		.array(ClaudeToolDefinitionSchema)
+		.parse(JSON.parse(readFileSync(UPSTREAM_TOOLS_PATH, "utf8")))
 	const selected: ClaudeToolDefinition[] = []
-	for (const tool of loadUpstreamToolDefinitions()) {
+	for (const tool of cache.upstreamTools) {
 		if (DEFAULT_NATIVE_TOOLS.has(tool.name)) {
 			selected.push({ ...tool })
 		}
@@ -65,16 +55,6 @@ function resolvePath(env: HarnessToolEnvironment, rawPath: string): string {
 	return resolve(env.rootDir, rawPath)
 }
 
-function formatBashResult(result: { stdout: string; stderr: string; exitCode: number }): ClaudeToolExecResult {
-	const combined = [result.stdout, result.stderr.length > 0 ? `[stderr]\n${result.stderr}` : ""]
-		.filter((part) => part.length > 0)
-		.join("\n")
-	if (result.exitCode !== 0) {
-		return { output: truncateMiddle(`Exit code ${result.exitCode}\n${combined}`), isError: true }
-	}
-	return { output: truncateMiddle(combined.length > 0 ? combined : "(no output)"), isError: false }
-}
-
 async function runBash(
 	input: Record<string, unknown>,
 	env: HarnessToolEnvironment,
@@ -94,7 +74,14 @@ async function runBash(
 	if (!started.completed || started.result === undefined) {
 		return { output: `Command moved to background as task ${started.taskId}.`, isError: false }
 	}
-	return formatBashResult(started.result)
+	const { result } = started
+	const combined = [result.stdout, result.stderr.length > 0 ? `[stderr]\n${result.stderr}` : ""]
+		.filter((part) => part.length > 0)
+		.join("\n")
+	if (result.exitCode !== 0) {
+		return { output: truncateMiddle(`Exit code ${result.exitCode}\n${combined}`), isError: true }
+	}
+	return { output: truncateMiddle(combined.length > 0 ? combined : "(no output)"), isError: false }
 }
 
 async function runRead(input: Record<string, unknown>, env: HarnessToolEnvironment): Promise<ClaudeToolExecResult> {
@@ -182,26 +169,6 @@ async function runEdit(input: Record<string, unknown>, env: HarnessToolEnvironme
 	return { output: `The file ${resolved} has been updated successfully.`, isError: false }
 }
 
-function dispatchClaudeTool(
-	call: { name: string; input: Record<string, unknown> },
-	env: HarnessToolEnvironment,
-	tasks: BackgroundTaskRegistry
-): Promise<ClaudeToolExecResult> {
-	if (call.name === "Bash") {
-		return runBash(call.input, env, tasks)
-	}
-	if (call.name === "Read") {
-		return runRead(call.input, env)
-	}
-	if (call.name === "Write") {
-		return runWrite(call.input, env)
-	}
-	if (call.name === "Edit") {
-		return runEdit(call.input, env)
-	}
-	return Promise.resolve({ output: `Error: unsupported Claude tool ${call.name}`, isError: true })
-}
-
 /**
  * Executes a native Claude Code tool call against `HarnessToolEnvironment`.
  *
@@ -215,7 +182,19 @@ async function executeClaudeTool(
 	tasks: BackgroundTaskRegistry
 ): Promise<ClaudeToolExecResult> {
 	try {
-		return await dispatchClaudeTool(call, env, tasks)
+		if (call.name === "Bash") {
+			return await runBash(call.input, env, tasks)
+		}
+		if (call.name === "Read") {
+			return await runRead(call.input, env)
+		}
+		if (call.name === "Write") {
+			return await runWrite(call.input, env)
+		}
+		if (call.name === "Edit") {
+			return await runEdit(call.input, env)
+		}
+		return { output: `Error: unsupported Claude tool ${call.name}`, isError: true }
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error)
 		return { output: `Error executing ${call.name}: ${message}`, isError: true }

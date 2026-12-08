@@ -17,11 +17,6 @@ function round(acc: bigint, input: bigint): bigint {
 	return u64(rotl64(added, 31n) * PRIME64_1)
 }
 
-function mergeRound(acc: bigint, val: bigint): bigint {
-	const mixed = u64(acc ^ round(0n, val))
-	return u64(u64(mixed * PRIME64_1) + PRIME64_4)
-}
-
 function processStripes(view: DataView, seed: bigint): { h64: bigint; pos: number } {
 	const limit = view.byteLength - 32
 	const lanes: [bigint, bigint, bigint, bigint] = [
@@ -40,7 +35,8 @@ function processStripes(view: DataView, seed: bigint): { h64: bigint; pos: numbe
 	}
 	let h64 = u64(rotl64(lanes[0], 1n) + rotl64(lanes[1], 7n) + rotl64(lanes[2], 12n) + rotl64(lanes[3], 18n))
 	for (const lane of lanes) {
-		h64 = mergeRound(h64, lane)
+		const mixed = u64(h64 ^ round(0n, lane))
+		h64 = u64(u64(mixed * PRIME64_1) + PRIME64_4)
 	}
 	return { h64, pos }
 }

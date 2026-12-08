@@ -18,7 +18,6 @@ import {
 	type HarnessRunContext,
 	MODEL_DEFAULTS,
 	ModelId,
-	type ModelThinkingLevel,
 	type ResponseStreamEvent,
 	type ResponseUsage
 } from "@cantos/core"
@@ -35,10 +34,6 @@ const MAX_TOOL_ROUNDS = 48
 
 interface ClaudeHarnessAdapterOptions {
 	fetchImpl?: typeof fetch
-}
-
-function effortForThinkingLevel(level: ModelThinkingLevel | undefined): "low" | "medium" | "high" | "max" {
-	return level === "low" || level === "medium" || level === "high" || level === "max" ? level : "medium"
 }
 
 function createStreamCallbacks(
@@ -75,18 +70,6 @@ function createStreamCallbacks(
 	}
 }
 
-async function* runSingleToolCall(
-	call: ClaudeToolUseBlock,
-	ctx: { run: HarnessRunContext; provider: ConversationItemProvider; tasks: BackgroundTaskRegistry }
-): AsyncGenerator<ResponseStreamEvent, ClaudeToolResultBlock> {
-	const result = yield* emitToolCallExecution(
-		{ callId: call.id, name: call.name, arguments: JSON.stringify(call.input) },
-		ctx.provider,
-		() => executeClaudeTool({ name: call.name, input: call.input }, ctx.run.virtualEnv, ctx.tasks)
-	)
-	return { type: "tool_result", tool_use_id: call.id, content: result.output, is_error: result.isError }
-}
-
 interface ClaudeRunState {
 	run: HarnessRunContext
 	model: ModelId
@@ -103,22 +86,14 @@ interface ClaudeSession {
 	messages: ClaudeMessage[]
 }
 
-async function* executeToolUses(
-	toolUses: readonly ClaudeToolUseBlock[],
-	ctx: { run: HarnessRunContext; provider: ConversationItemProvider; tasks: BackgroundTaskRegistry }
-): AsyncGenerator<ResponseStreamEvent, ClaudeToolResultBlock[]> {
-	const resultBlocks: ClaudeToolResultBlock[] = []
-	for (const call of toolUses) {
-		resultBlocks.push(yield* runSingleToolCall(call, ctx))
-	}
-	return resultBlocks
-}
-
 async function* runOneClaudeRound(
 	state: ClaudeRunState,
 	session: ClaudeSession
 ): AsyncGenerator<ResponseStreamEvent, boolean> {
 	const queuedEvents: ResponseStreamEvent[] = []
+	const { thinking } = state.run
+	const effort =
+		thinking === "low" || thinking === "medium" || thinking === "high" || thinking === "max" ? thinking : "medium"
 	const response = await streamClaudeMessage({
 		auth: session.auth,
 		sessionId: state.run.conversationId,
@@ -126,8 +101,8 @@ async function* runOneClaudeRound(
 		system: session.system,
 		messages: session.messages,
 		tools: session.tools,
-		effort: effortForThinkingLevel(state.run.thinking),
-		disableThinking: state.run.thinking === "none",
+		effort,
+		disableThinking: thinking === "none",
 		signal: state.run.abortSignal,
 		fetchImpl: state.fetchImpl,
 		callbacks: createStreamCallbacks(queuedEvents, state.provider)
@@ -140,10 +115,21 @@ async function* runOneClaudeRound(
 	if (toolUses.length === 0) {
 		return false
 	}
-	session.messages.push({
-		role: "user",
-		content: yield* executeToolUses(toolUses, { run: state.run, provider: state.provider, tasks: state.tasks })
-	})
+	const resultBlocks: ClaudeToolResultBlock[] = []
+	for (const call of toolUses) {
+		const result = yield* emitToolCallExecution(
+			{ callId: call.id, name: call.name, arguments: JSON.stringify(call.input) },
+			state.provider,
+			() => executeClaudeTool({ name: call.name, input: call.input }, state.run.virtualEnv, state.tasks)
+		)
+		resultBlocks.push({
+			type: "tool_result",
+			tool_use_id: call.id,
+			content: result.output,
+			is_error: result.isError
+		})
+	}
+	session.messages.push({ role: "user", content: resultBlocks })
 	return true
 }
 

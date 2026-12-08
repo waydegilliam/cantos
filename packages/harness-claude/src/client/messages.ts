@@ -110,26 +110,6 @@ function buildRequestBody(options: SendClaudeMessageOptions): {
 	return { body: JSON.stringify(payload), extraHeaders: {} }
 }
 
-function parseAnthropicRetryAfterMs(headers: Headers): number | undefined {
-	const raw = headers.get("retry-after-ms")?.trim()
-	if (raw === undefined || raw.length === 0) {
-		return undefined
-	}
-	const parsed = Number(raw)
-	return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : undefined
-}
-
-function shouldRetryAnthropicResponse(response: Response): boolean | undefined {
-	const shouldRetry = response.headers.get("x-should-retry")
-	if (shouldRetry === "false") {
-		return false
-	}
-	if (shouldRetry === "true" || response.status === 529) {
-		return true
-	}
-	return undefined
-}
-
 /**
  * Sends a streaming Messages API request and decodes SSE events into blocks.
  *
@@ -153,8 +133,18 @@ async function streamClaudeMessage(options: SendClaudeMessageOptions): Promise<C
 		},
 		body,
 		signal: options.signal,
-		getRetryAfterMs: parseAnthropicRetryAfterMs,
-		shouldRetry: shouldRetryAnthropicResponse,
+		getRetryAfterMs(headers) {
+			const raw = headers.get("retry-after-ms")?.trim()
+			const parsed = raw !== undefined && raw.length > 0 ? Number(raw) : Number.NaN
+			return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : undefined
+		},
+		shouldRetry(res) {
+			const shouldRetry = res.headers.get("x-should-retry")
+			if (shouldRetry === "false") {
+				return false
+			}
+			return shouldRetry === "true" || res.status === 529 ? true : undefined
+		},
 		fetchImpl: options.fetchImpl
 	})
 	if (response.body === null) {

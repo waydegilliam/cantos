@@ -128,19 +128,6 @@ function completeClaudeSubscriptionLogin(opts: {
 	)
 }
 
-async function refreshClaudeOauthToken(refreshToken: string, doFetch: typeof fetch): Promise<ClaudeOauthTokenResult> {
-	const result = await postOauthToken(
-		{
-			grant_type: "refresh_token",
-			refresh_token: refreshToken,
-			client_id: OAUTH_CLIENT_ID
-		},
-		"Claude OAuth token refresh failed",
-		doFetch
-	)
-	return { ...result, refreshToken: result.refreshToken ?? refreshToken }
-}
-
 /**
  * Resolves a per-turn `ProviderAccountCredential` into Claude wire auth headers.
  *
@@ -168,9 +155,20 @@ async function resolveClaudeCredential(
 	let { accessToken } = credential
 	const expiresAt = credential.expiresAt ?? Number.POSITIVE_INFINITY
 	if (expiresAt <= Date.now() + REFRESH_MARGIN_MS && credential.refreshToken !== undefined) {
-		const refreshed = await refreshClaudeOauthToken(credential.refreshToken, fetchImpl)
+		const refreshed = await postOauthToken(
+			{
+				grant_type: "refresh_token",
+				refresh_token: credential.refreshToken,
+				client_id: OAUTH_CLIENT_ID
+			},
+			"Claude OAuth token refresh failed",
+			fetchImpl
+		)
 		;({ accessToken } = refreshed)
-		await credential.onTokenRefresh?.(refreshed)
+		await credential.onTokenRefresh?.({
+			...refreshed,
+			refreshToken: refreshed.refreshToken ?? credential.refreshToken
+		})
 	}
 
 	return {

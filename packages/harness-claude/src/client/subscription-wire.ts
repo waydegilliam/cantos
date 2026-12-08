@@ -23,26 +23,6 @@ interface ClaudeMessageLike {
 	content: readonly { readonly type: string; readonly text?: string }[]
 }
 
-function extractFirstUserText(messages: readonly ClaudeMessageLike[]): string {
-	const firstUser = messages.find((msg) => msg.role === "user")
-	const textBlock = firstUser?.content.find((block) => block.type === "text" && typeof block.text === "string")
-	return textBlock?.text ?? ""
-}
-
-function computeFingerprint(messages: readonly ClaudeMessageLike[]): string {
-	const text = extractFirstUserText(messages)
-	const units = [4, 7, 20].map((idx) => (idx < text.length ? (text.codePointAt(idx) ?? 48) : 48))
-	const selected = String.fromCodePoint(...units)
-	return hash("sha256", `59cf53e54c78${selected}${CLAUDE_CODE_VERSION}`, "hex").slice(0, 3)
-}
-
-function computeDeviceId(sessionId: string, accountUuid?: string): string {
-	if (accountUuid !== undefined && accountUuid.length > 0) {
-		return hash("sha256", `omp-claude-device-id-v2\0${sessionId}\0${accountUuid}`, "hex")
-	}
-	return hash("sha256", `omp-claude-device-id-v1:${sessionId}`, "hex")
-}
-
 /**
  * Builds the `metadata.user_id` JSON string for Claude Code requests.
  *
@@ -51,8 +31,12 @@ function computeDeviceId(sessionId: string, accountUuid?: string): string {
  * affinity across multi-round turns.
  */
 function buildSubscriptionMetadata(sessionId: string, accountUuid?: string): { user_id: string } {
+	const deviceId =
+		accountUuid !== undefined && accountUuid.length > 0
+			? hash("sha256", `omp-claude-device-id-v2\0${sessionId}\0${accountUuid}`, "hex")
+			: hash("sha256", `omp-claude-device-id-v1:${sessionId}`, "hex")
 	const payload: Record<string, string> = {
-		device_id: computeDeviceId(sessionId, accountUuid),
+		device_id: deviceId,
 		session_id: sessionId
 	}
 	if (accountUuid !== undefined) {
@@ -84,26 +68,6 @@ function canonicalStringify(value: unknown): string {
 	return JSON.stringify(value)
 }
 
-function stripLeadingIdentity(blocks: readonly SystemBlock[]): SystemBlock[] {
-	const start = blocks[0]?.text === CLAUDE_IDENTITY ? 1 : 0
-	return blocks.slice(start).filter((block) => block.text.length > 0)
-}
-
-function patchCchChecksum(serialized: string): string {
-	const markerIndex = serialized.indexOf(SYSTEM_MARKER)
-	if (markerIndex === -1) {
-		return serialized
-	}
-	const searchStart = markerIndex + SYSTEM_MARKER.length
-	const placeholderOffset = serialized.slice(searchStart, searchStart + 180).indexOf(CCH_PLACEHOLDER)
-	if (placeholderOffset === -1) {
-		return serialized
-	}
-	const checksum = (xxh64(Buffer.from(serialized, "utf8"), CCH_SEED) & CCH_MASK).toString(16).padStart(5, "0")
-	const patchStart = searchStart + placeholderOffset + 4
-	return `${serialized.slice(0, patchStart)}${checksum}${serialized.slice(patchStart + 5)}`
-}
-
 /**
  * Encodes a Messages API payload for the Claude Code subscription wire.
  *
@@ -116,9 +80,18 @@ function encodeSubscriptionWireBody(
 	messages: readonly ClaudeMessageLike[],
 	opts: { sessionId: string; accountUuid?: string }
 ): string {
-	const filtered = stripLeadingIdentity(request.system)
-	const billingText = `${BILLING_PREFIX} cc_version=${CLAUDE_CODE_VERSION}.${computeFingerprint(messages)}; cc_entrypoint=cli; ${CCH_PLACEHOLDER};`
-	const payload: Record<string, unknown> = {
+	const firstUser = messages.find((msg) => msg.role === "user")
+	const firstText =
+		firstUser?.content.find((block) => block.type === "text" && typeof block.text === "string")?.text ?? ""
+	const selected = String.fromCodePoint(
+		...[4, 7, 20].map((idx) => (idx < firstText.length ? (firstText.codePointAt(idx) ?? 48) : 48))
+	)
+	const fingerprint = hash("sha256", `59cf53e54c78${selected}${CLAUDE_CODE_VERSION}`, "hex").slice(0, 3)
+
+	const start = request.system[0]?.text === CLAUDE_IDENTITY ? 1 : 0
+	const filtered = request.system.slice(start).filter((block) => block.text.length > 0)
+	const billingText = `${BILLING_PREFIX} cc_version=${CLAUDE_CODE_VERSION}.${fingerprint}; cc_entrypoint=cli; ${CCH_PLACEHOLDER};`
+	const serialized = canonicalStringify({
 		...request,
 		system: [
 			{ type: "text", text: billingText },
@@ -129,8 +102,19 @@ function encodeSubscriptionWireBody(
 		stream: true,
 		metadata: buildSubscriptionMetadata(opts.sessionId, opts.accountUuid),
 		tools: request.tools ?? []
+	})
+	const markerIndex = serialized.indexOf(SYSTEM_MARKER)
+	if (markerIndex === -1) {
+		return serialized
 	}
-	return patchCchChecksum(canonicalStringify(payload))
+	const searchStart = markerIndex + SYSTEM_MARKER.length
+	const placeholderOffset = serialized.slice(searchStart, searchStart + 180).indexOf(CCH_PLACEHOLDER)
+	if (placeholderOffset === -1) {
+		return serialized
+	}
+	const checksum = (xxh64(Buffer.from(serialized, "utf8"), CCH_SEED) & CCH_MASK).toString(16).padStart(5, "0")
+	const patchStart = searchStart + placeholderOffset + 4
+	return `${serialized.slice(0, patchStart)}${checksum}${serialized.slice(patchStart + 5)}`
 }
 
 /**

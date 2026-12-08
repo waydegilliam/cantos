@@ -68,33 +68,33 @@ function handleBlockStart(acc: StreamAccumulator, event: ParsedSsePayload): void
 	}
 }
 
-function applyDeltaToBlock(
-	acc: StreamAccumulator,
-	ctx: { idx: number; active: ActiveBlock },
-	delta: NonNullable<ParsedSsePayload["delta"]>
-): void {
-	if (delta.type === "text_delta" && delta.text !== undefined) {
-		ctx.active.text += delta.text
-		acc.callbacks?.onTextDelta?.(ctx.idx, delta.text)
-	} else if (delta.type === "thinking_delta" && delta.thinking !== undefined) {
-		ctx.active.text += delta.thinking
-		acc.callbacks?.onThinkingDelta?.(ctx.idx, delta.thinking)
-	} else if (delta.type === "signature_delta" && delta.signature !== undefined) {
-		ctx.active.signature += delta.signature
-	} else if (delta.type === "input_json_delta" && delta.partial_json !== undefined) {
-		ctx.active.inputJson += delta.partial_json
-	}
-}
-
 function handleBlockDelta(acc: StreamAccumulator, event: ParsedSsePayload): void {
 	const idx = event.index ?? 0
 	const active = acc.activeBlocks.get(idx)
-	if (active !== undefined && event.delta !== undefined) {
-		applyDeltaToBlock(acc, { idx, active }, event.delta)
+	const { delta } = event
+	if (active === undefined || delta === undefined) {
+		return
+	}
+	if (delta.type === "text_delta" && delta.text !== undefined) {
+		active.text += delta.text
+		acc.callbacks?.onTextDelta?.(idx, delta.text)
+	} else if (delta.type === "thinking_delta" && delta.thinking !== undefined) {
+		active.text += delta.thinking
+		acc.callbacks?.onThinkingDelta?.(idx, delta.thinking)
+	} else if (delta.type === "signature_delta" && delta.signature !== undefined) {
+		active.signature += delta.signature
+	} else if (delta.type === "input_json_delta" && delta.partial_json !== undefined) {
+		active.inputJson += delta.partial_json
 	}
 }
 
-function finalizeBlock(acc: StreamAccumulator, idx: number, active: ActiveBlock): void {
+function handleBlockStop(acc: StreamAccumulator, event: ParsedSsePayload): void {
+	const idx = event.index ?? 0
+	const active = acc.activeBlocks.get(idx)
+	if (active === undefined) {
+		return
+	}
+	acc.activeBlocks.delete(idx)
 	if (active.kind === "text") {
 		acc.completedBlocks.push({ type: "text", text: active.text })
 		acc.callbacks?.onTextEnd?.(idx, active.text)
@@ -109,15 +109,6 @@ function finalizeBlock(acc: StreamAccumulator, idx: number, active: ActiveBlock)
 			name: active.toolName,
 			input: parseJsonRecord(active.inputJson) ?? {}
 		})
-	}
-}
-
-function handleBlockStop(acc: StreamAccumulator, event: ParsedSsePayload): void {
-	const idx = event.index ?? 0
-	const active = acc.activeBlocks.get(idx)
-	if (active !== undefined) {
-		acc.activeBlocks.delete(idx)
-		finalizeBlock(acc, idx, active)
 	}
 }
 

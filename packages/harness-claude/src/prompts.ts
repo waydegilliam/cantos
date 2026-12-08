@@ -17,11 +17,6 @@ const SystemBlockSchema = z.object({
 
 const cache: { systemBlocks?: SystemBlock[] } = {}
 
-function loadUpstreamSystemBlocks(): SystemBlock[] {
-	cache.systemBlocks ??= z.array(SystemBlockSchema).parse(JSON.parse(readFileSync(SYSTEM_JSON_PATH, "utf8")))
-	return structuredClone(cache.systemBlocks)
-}
-
 /**
  * Builds Claude Code system prompt blocks with environment context.
  *
@@ -29,7 +24,8 @@ function loadUpstreamSystemBlocks(): SystemBlock[] {
  * pinned upstream prefix retains prompt-cache hits.
  */
 function buildClaudeSystemBlocks(workspaceDir: string): SystemBlock[] {
-	const blocks = loadUpstreamSystemBlocks()
+	cache.systemBlocks ??= z.array(SystemBlockSchema).parse(JSON.parse(readFileSync(SYSTEM_JSON_PATH, "utf8")))
+	const blocks = structuredClone(cache.systemBlocks)
 	if (workspaceDir.length > 0) {
 		blocks.push({
 			type: "text",
