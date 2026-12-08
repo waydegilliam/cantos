@@ -8,8 +8,11 @@ lockfile = false
 [tools]
 ast-grep = "0.51.3"
 gh = "2.106.0"
+"github:facebook/pyrefly" = "1.5.2"
+hk = "2.15.0"
 node = "26.13.1"
 pnpm = "12.23.0"
+ruff = "0.17.6"
 
 [settings]
 experimental = true
@@ -25,37 +28,28 @@ BUILD_ENV = "development"
 [deps.pnpm]
 auto = true
 
+[hooks]
+postinstall = "hk install --mise"
+
+[tasks."hooks:install"]
+description = "Install Git hooks managed by hk"
+run = "hk install --mise"
+
 [tasks.lint]
-description = "Run all linters (read-only)"
-depends = ["lint:oxlint", "lint:oxfmt", "lint:ast-grep", "lint:swift-format"]
-
-[tasks."lint:oxlint"]
-description = "Lint and type-check TypeScript/JavaScript with oxlint"
-run = "pnpm exec oxlint -c .config/oxlint/config.json --format stylish ."
-
-[tasks."lint:oxfmt"]
-description = "Check formatting with oxfmt"
-run = "pnpm exec oxfmt -c .config/oxfmt/config.json --list-different ."
-
-[tasks."lint:ast-grep"]
-description = "Lint repo-wide patterns with ast-grep"
-run = "ast-grep scan --config .config/ast-grep/sgconfig.yml --no-ignore hidden --error ."
+description = "Run all linters and format checks (read-only)"
+run = "hk check --all"
 
 [tasks.format]
 description = "Run all formatters and autofixes"
-run = [{ task = "format:oxlint" }, { task = "format:oxfmt" }, { task = "format:swift" }]
-
-[tasks."format:oxlint"]
-description = "Apply oxlint autofixes and verify lint + types"
-run = "pnpm exec oxlint -c .config/oxlint/config.json --format stylish --fix ."
-
-[tasks."format:oxfmt"]
-description = "Format files with oxfmt"
-run = "pnpm exec oxfmt -c .config/oxfmt/config.json --write . | sed '/^Finished in /d'"
+run = "hk fix --all --no-stage"
 
 [tasks.typecheck]
 description = "Run standalone compiler checks"
-depends = ["typecheck:tsc", "typecheck:swift"]
+depends = ["typecheck:tsc", "typecheck:swift", "typecheck:pyrefly"]
+
+[tasks."typecheck:pyrefly"]
+description = "Run Python typecheck with Pyrefly"
+run = "pyrefly check --config .config/pyrefly/pyrefly.toml"
 
 [tasks.test]
 description = "Run all tests"
@@ -64,7 +58,3 @@ depends = ["test:vitest"]
 [tasks."test:vitest"]
 description = "Run TypeScript unit tests with Vitest"
 run = "pnpm run test"
-
-[tasks.quality]
-description = "Run formatters, autofixes, type-aware lint, and ast-grep"
-run = [{ task = "format" }, { task = "lint:ast-grep" }, { task = "lint:swift-format" }]

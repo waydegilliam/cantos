@@ -24,17 +24,14 @@ jobs:
             - name: Install dependencies
               run: pnpm install --frozen-lockfile
 
-            - name: Lint (oxlint)
-              run: mise run lint:oxlint
-
-            - name: Format check (oxfmt)
-              run: mise run lint:oxfmt
-
-            - name: Pattern lint (ast-grep)
-              run: mise run lint:ast-grep
+            - name: Lint and format check (hk)
+              run: hk check --all --skip-step swift-format --skip-step swift-lint --github-annotations
 
             - name: Typecheck (tsc)
               run: mise run typecheck:tsc
+
+            - name: Typecheck (pyrefly)
+              run: mise run typecheck:pyrefly
 
             - name: Test (vitest)
               run: mise run test:vitest
@@ -58,8 +55,8 @@ jobs:
                   restore-keys: |
                       swift-${{ runner.os }}-
 
-            - name: Format and style lint (swift format)
-              run: mise run lint:swift-format
+            - name: Format and style lint (hk)
+              run: hk check --all --step swift-format --step swift-lint --github-annotations
 
             - name: Build with warnings as errors
               run: mise run typecheck:swift

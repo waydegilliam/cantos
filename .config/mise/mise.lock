@@ -83,6 +83,81 @@ url = "https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_macOS_am
 url_api = "https://api.github.com/repos/cli/cli/releases/assets/793444939"
 provenance = "github-attestations"
 
+[[tools."github:facebook/pyrefly"]]
+version = "1.5.2"
+backend = "github:facebook/pyrefly"
+specifiers = ["1.5.2"]
+
+[tools."github:facebook/pyrefly"."platforms.linux-arm64"]
+checksum = "sha256:db2cb4fb77edda55124c12a98bca17f24296c2c1f96387164d8b42c0f1db76e7"
+checksum_source = "mise-versions"
+url = "https://github.com/facebook/pyrefly/releases/download/1.5.2/pyrefly-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/facebook/pyrefly/releases/assets/825608370"
+
+[tools."github:facebook/pyrefly"."platforms.linux-arm64-musl"]
+checksum = "sha256:1a83abf396b9109378a1884714bdd8c8be4136cae7c96ad3f714307023552a3d"
+checksum_source = "mise-versions"
+url = "https://github.com/facebook/pyrefly/releases/download/1.5.2/pyrefly-linux-arm64-musl.tar.gz"
+url_api = "https://api.github.com/repos/facebook/pyrefly/releases/assets/825608371"
+
+[tools."github:facebook/pyrefly"."platforms.linux-x64"]
+checksum = "sha256:bab1950aa4487bb7500d5752ac25b8f4fa70b837cfb34c2a79485c92877b1559"
+checksum_source = "mise-versions"
+url = "https://github.com/facebook/pyrefly/releases/download/1.5.2/pyrefly-linux-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/facebook/pyrefly/releases/assets/825608471"
+
+[tools."github:facebook/pyrefly"."platforms.linux-x64-musl"]
+checksum = "sha256:899c002d068fdc7eea08ce8b376d842068636069dc8b9d5f0658290bbb800333"
+checksum_source = "mise-versions"
+url = "https://github.com/facebook/pyrefly/releases/download/1.5.2/pyrefly-linux-x86_64-musl.tar.gz"
+url_api = "https://api.github.com/repos/facebook/pyrefly/releases/assets/825608447"
+
+[tools."github:facebook/pyrefly"."platforms.macos-arm64"]
+checksum = "sha256:43052b41c9f4d3e13fd8b4750bb5cbe5cf2d232c90769d56eb427f3e0890379a"
+url = "https://github.com/facebook/pyrefly/releases/download/1.5.2/pyrefly-macos-arm64.tar.gz"
+url_api = "https://api.github.com/repos/facebook/pyrefly/releases/assets/825608506"
+
+[tools."github:facebook/pyrefly"."platforms.macos-x64"]
+checksum = "sha256:e8d62e3eda36488d43f1a6007a13ba57dc36c7625d6749b9ea9e658b57508948"
+checksum_source = "mise-versions"
+url = "https://github.com/facebook/pyrefly/releases/download/1.5.2/pyrefly-macos-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/facebook/pyrefly/releases/assets/825608547"
+
+[[tools.hk]]
+version = "2.15.0"
+backend = "packslip:github.com/jdx/hk"
+specifiers = ["2.15.0"]
+
+[tools.hk."platforms.linux-arm64"]
+checksum = "sha256:5f438dbaee53997ae8caa388efb01f1e45ff41325672d4b9f5a061dfb8d4ed7b"
+url = "https://github.com/jdx/hk/releases/download/v2.15.0/hk-aarch64-unknown-linux-gnu.tar.gz"
+signer = "sigstore-oidc:https://github.com/jdx/hk/.github/workflows/release.yml"
+repository_ids = { repository = "922514152" }
+
+[tools.hk."platforms.linux-arm64-musl"]
+checksum = "sha256:c49f8155a33ebb8829b3a7ccedf518bbe8ceb420074640e478bf0441dbb92839"
+url = "https://github.com/jdx/hk/releases/download/v2.15.0/hk-aarch64-unknown-linux-musl.tar.gz"
+signer = "sigstore-oidc:https://github.com/jdx/hk/.github/workflows/release.yml"
+repository_ids = { repository = "922514152" }
+
+[tools.hk."platforms.linux-x64"]
+checksum = "sha256:9fb1a9b2466442cce5b3c57db3550a4a248c0566f2ba7ca4a31aa39fb23e1f08"
+url = "https://github.com/jdx/hk/releases/download/v2.15.0/hk-x86_64-unknown-linux-gnu.tar.gz"
+signer = "sigstore-oidc:https://github.com/jdx/hk/.github/workflows/release.yml"
+repository_ids = { repository = "922514152" }
+
+[tools.hk."platforms.linux-x64-musl"]
+checksum = "sha256:f841b63ba59ae6e89eb425052c0cae6d6c7226f0e1ae209993b0d74701063ad3"
+url = "https://github.com/jdx/hk/releases/download/v2.15.0/hk-x86_64-unknown-linux-musl.tar.gz"
+signer = "sigstore-oidc:https://github.com/jdx/hk/.github/workflows/release.yml"
+repository_ids = { repository = "922514152" }
+
+[tools.hk."platforms.macos-arm64"]
+checksum = "sha256:129615f1d6eaa9d181e0cd34f792b4993aa381523f7187096cc51d757d883e5e"
+url = "https://github.com/jdx/hk/releases/download/v2.15.0/hk-aarch64-apple-darwin.tar.gz"
+signer = "sigstore-oidc:https://github.com/jdx/hk/.github/workflows/release.yml"
+repository_ids = { repository = "922514152" }
+
 [[tools.node]]
 version = "26.13.1"
 backend = "core:node"
@@ -151,4 +226,45 @@ provenance = "github-attestations"
 checksum = "sha256:9655877c63f33bbb64508871e443fc05a5e4a87641c1becd83a45717a4b15d90"
 url = "https://github.com/pnpm/pnpm/releases/download/v12.23.0/pnpm-darwin-x64.tar.gz"
 url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/779077167"
+provenance = "github-attestations"
+
+[[tools.ruff]]
+version = "0.17.6"
+backend = "aqua:astral-sh/ruff"
+specifiers = ["0.17.6"]
+
+[tools.ruff."platforms.linux-arm64"]
+checksum = "sha256:d4eea36ee6228f6c6bbcf0aea4ebf66fe0e595eedc6cffe628d7b8ba3623390f"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/768306985"
+provenance = "github-attestations"
+
+[tools.ruff."platforms.linux-arm64-musl"]
+checksum = "sha256:dc96feed20df78c9498106cd2483e710a4db8b00b13a75954b2a37bc9f61e65c"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-aarch64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/768306997"
+provenance = "github-attestations"
+
+[tools.ruff."platforms.linux-x64"]
+checksum = "sha256:94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/768307340"
+provenance = "github-attestations"
+
+[tools.ruff."platforms.linux-x64-musl"]
+checksum = "sha256:3c8d5a4264558df8b1587ce32409b658069b6a1ef5bfe4d279431eb1db62a183"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/768307355"
+provenance = "github-attestations"
+
+[tools.ruff."platforms.macos-arm64"]
+checksum = "sha256:72a886253072cd1bb6a5978a33a5a7add848ee315a8b0f1589f164a11c26328d"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/768306954"
+provenance = "github-attestations"
+
+[tools.ruff."platforms.macos-x64"]
+checksum = "sha256:5e554db9c2663e1b84911446cab0a9fd4aa6d9a14dc751a4869d2f92209dcb70"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/768307253"
 provenance = "github-attestations"
