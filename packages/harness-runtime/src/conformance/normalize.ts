@@ -77,7 +77,7 @@ function replacePathTokens(value: string, opts: NormalizeRequestOptions): string
 	replacements.sort(([left], [right]) => right.length - left.length)
 	let out = value
 	for (const [token, placeholder] of replacements) {
-		out = out.split(token).join(placeholder)
+		out = out.replaceAll(token, placeholder)
 	}
 	return out
 }
@@ -86,7 +86,7 @@ function normalizeStringValue(value: string, opts: NormalizeRequestOptions, repl
 	let out = replacePathTokens(value, opts).replaceAll(UUID_PATTERN, "<uuid>")
 	if (replaceDate) {
 		const today = opts.today ?? new Date().toISOString().slice(0, 10)
-		out = out.split(today).join("<date>")
+		out = out.replaceAll(today, "<date>")
 	}
 	return out
 }

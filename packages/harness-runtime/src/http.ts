@@ -1,4 +1,4 @@
-import { setTimeout as delay } from "node:timers/promises"
+import { setTimeout } from "node:timers/promises"
 import { gzipSync, zstdCompressSync } from "node:zlib"
 
 /** Retry policy for transient HTTP failures (408, 429, 5xx, network errors). */
@@ -137,7 +137,7 @@ async function fetchWithRetry(options: FetchWithRetryOptions): Promise<Response>
 
 		options.signal?.throwIfAborted()
 		if (delayMs > 0) {
-			await delay(delayMs, undefined, { signal: options.signal })
+			await setTimeout(delayMs, undefined, { signal: options.signal })
 		}
 	}
 }

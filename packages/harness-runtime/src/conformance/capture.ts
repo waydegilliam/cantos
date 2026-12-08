@@ -1,8 +1,10 @@
 import { execFileSync, spawn } from "node:child_process"
+import { once } from "node:events"
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { buffer, text } from "node:stream/consumers"
 
 import { type CapturedHttpRequest, decodeJsonRequestBody, normalizeCapturedRequest } from "./normalize.ts"
 
@@ -16,63 +18,33 @@ interface GoldenRequestsFixture {
 	requests: CapturedHttpRequest[]
 }
 
-function makeTempDir(prefix: string): string {
-	const dir = mkdtempSync(join(tmpdir(), prefix))
-	return realpathSync(dir)
-}
-
-function collectStream(stream: NodeJS.ReadableStream): Buffer[] {
-	const chunks: Buffer[] = []
-	stream.on("data", (chunk: Buffer) => {
-		chunks.push(chunk)
-	})
-	return chunks
-}
-
 /**
  * Spawns an upstream CLI process with a hard timeout and captures its stdio.
  *
  * Conformance captures invoke real vendor CLIs against a local stub server;
  * enforcing a timeout prevents a stalled or auth-prompting CLI from hanging CI.
  */
-function runCli(
+async function runCli(
 	bin: string,
 	args: readonly string[],
 	opts: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs: number }
 ): Promise<{ stdout: string; stderr: string }> {
-	return new Promise((resolveRun, rejectRun) => {
-		const child = spawn(bin, args, { cwd: opts.cwd, env: opts.env, stdio: ["ignore", "pipe", "pipe"] })
-		const stdoutChunks = collectStream(child.stdout)
-		const stderrChunks = collectStream(child.stderr)
-		const timer = setTimeout(() => {
-			child.kill("SIGTERM")
-			rejectRun(
-				new Error(`${bin} timed out after ${opts.timeoutMs}ms\n${Buffer.concat(stderrChunks).toString("utf8")}`)
-			)
-		}, opts.timeoutMs)
-		child.on("error", (err) => {
-			clearTimeout(timer)
-			rejectRun(err)
-		})
-		child.on("close", (code) => {
-			clearTimeout(timer)
-			const stdout = Buffer.concat(stdoutChunks).toString("utf8")
-			const stderr = Buffer.concat(stderrChunks).toString("utf8")
-			if (code === 0) {
-				resolveRun({ stdout, stderr })
-			} else {
-				rejectRun(new Error(`${bin} exited with code ${String(code)}\n${stderr}\n${stdout}`))
-			}
-		})
+	const child = spawn(bin, args, {
+		cwd: opts.cwd,
+		env: opts.env,
+		stdio: ["ignore", "pipe", "pipe"],
+		signal: AbortSignal.timeout(opts.timeoutMs)
 	})
-}
-
-function readBody(req: IncomingMessage): Promise<Buffer> {
-	return new Promise((resolveBody, rejectBody) => {
-		const chunks = collectStream(req)
-		req.on("end", () => resolveBody(Buffer.concat(chunks)))
-		req.on("error", rejectBody)
-	})
+	const [closeArgs, stdout, stderr] = await Promise.all([
+		once(child, "close"),
+		text(child.stdout),
+		text(child.stderr)
+	])
+	const code: unknown = closeArgs[0]
+	if (code !== 0) {
+		throw new Error(`${bin} exited with code ${String(code)}\n${stderr}\n${stdout}`)
+	}
+	return { stdout, stderr }
 }
 
 function flattenHeaders(raw: IncomingMessage["headers"]): Record<string, string> {
@@ -120,19 +92,9 @@ async function listenLocal(handler: (req: IncomingMessage, res: ServerResponse) 
 			}
 		})
 	})
-	await new Promise<void>((resolveListen, rejectListen) => {
-		const onError = (error: Error) => {
-			server.off("listening", onListening)
-			rejectListen(error)
-		}
-		const onListening = () => {
-			server.off("error", onError)
-			resolveListen()
-		}
-		server.once("error", onError)
-		server.once("listening", onListening)
-		server.listen(0, "127.0.0.1")
-	})
+	const ready = once(server, "listening")
+	server.listen(0, "127.0.0.1")
+	await ready
 	const address = server.address()
 	if (address === null || typeof address === "string") {
 		throw new Error("Failed to bind local capture stub")
@@ -153,7 +115,7 @@ async function recordCapturedRequest(
 ): Promise<CapturedHttpRequest> {
 	const url = new URL(req.url ?? "/", "http://127.0.0.1")
 	const headers = flattenHeaders(req.headers)
-	const body = decodeJsonRequestBody(await readBody(req), headers["content-encoding"])
+	const body = decodeJsonRequestBody(await buffer(req), headers["content-encoding"])
 	return normalizeCapturedRequest(
 		{ round, method: req.method ?? "POST", path: `${url.pathname}${url.search}`, headers, body },
 		opts
@@ -170,8 +132,9 @@ async function runWithCaptureDirs<TResult>(
 	prefixes: { ws: string; cfg: string },
 	task: (dirs: { workspaceDir: string; configDir: string }) => Promise<TResult>
 ): Promise<TResult> {
-	const workspaceDir = makeTempDir(prefixes.ws)
-	const configDir = makeTempDir(prefixes.cfg)
+	const root = tmpdir()
+	const workspaceDir = realpathSync(mkdtempSync(join(root, prefixes.ws)))
+	const configDir = realpathSync(mkdtempSync(join(root, prefixes.cfg)))
 	try {
 		return await task({ workspaceDir, configDir })
 	} finally {
@@ -196,11 +159,7 @@ function writeSseResponse(
 		"cache-control": "no-cache",
 		connection: "keep-alive",
 		...extraHeaders
-	})
-	for (const frame of frames) {
-		res.write(frame)
-	}
-	res.end()
+	}).end(frames.join(""))
 }
 
 /**

@@ -1,7 +1,7 @@
 {
 	"$schema": "../../node_modules/oxlint/configuration_schema.json",
 	"plugins": ["eslint", "typescript", "unicorn", "oxc", "import", "react", "jsx-a11y"],
-	"jsPlugins": ["eslint-plugin-better-tailwindcss"],
+	"jsPlugins": ["eslint-plugin-better-tailwindcss", "./no-unnecessary-import-alias.ts"],
 	"categories": {
 		"correctness": "error",
 		"suspicious": "error",
@@ -121,6 +121,7 @@
 				"checkArguments": false
 			}
 		],
+		"cantos/no-unnecessary-import-alias": "error",
 		"import/no-cycle": [
 			"error",
 			{

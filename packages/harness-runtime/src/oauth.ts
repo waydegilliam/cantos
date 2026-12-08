@@ -1,7 +1,7 @@
 import { hash, randomBytes } from "node:crypto"
 import { once } from "node:events"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
-import { setTimeout as delay } from "node:timers/promises"
+import { setTimeout } from "node:timers/promises"
 
 /** PKCE S256 verifier, challenge, and state tuple for OAuth 2.0 login flows. */
 interface PkcePair {
@@ -158,7 +158,7 @@ async function startLoopbackCallbackServer(
 		try {
 			return await Promise.race([
 				callbackPromise,
-				delay(timeoutMs, undefined, { signal: ac.signal }).then(() => {
+				setTimeout(timeoutMs, undefined, { signal: ac.signal }).then(() => {
 					throw new Error("Timed out waiting for OAuth callback")
 				})
 			])
