@@ -16,22 +16,20 @@ await ensureDatabaseSchema(engine.db)
 const store = new PostgresStore(engine.db)
 const virtualEnvs = new Map<string, HarnessToolEnvironment>()
 
-function getVirtualEnv(conversationId: string): HarnessToolEnvironment {
-	let env = virtualEnvs.get(conversationId)
-	if (env === undefined) {
-		env = new JustBashVirtualEnvironment()
-		virtualEnvs.set(conversationId, env)
-	}
-	return env
-}
-
 const app = createServerApp({
 	store,
 	adapters: {
 		claude: createClaudeHarnessAdapter(),
 		codex: createCodexHarnessAdapter()
 	},
-	getVirtualEnv
+	getVirtualEnv(conversationId) {
+		let env = virtualEnvs.get(conversationId)
+		if (env === undefined) {
+			env = new JustBashVirtualEnvironment()
+			virtualEnvs.set(conversationId, env)
+		}
+		return env
+	}
 })
 
 const server = serve({ fetch: app.fetch, hostname: settings.host, port: settings.port }, (info) => {
@@ -39,17 +37,14 @@ const server = serve({ fetch: app.fetch, hostname: settings.host, port: settings
 })
 
 let shuttingDown = false
-async function shutdown(): Promise<void> {
+function shutdown(): void {
 	if (shuttingDown) {
 		return
 	}
 	shuttingDown = true
 	server.close()
-	await engine.close()
+	void engine.close()
 }
 
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-	process.once(signal, () => {
-		void shutdown()
-	})
-}
+process.once("SIGINT", shutdown)
+process.once("SIGTERM", shutdown)
