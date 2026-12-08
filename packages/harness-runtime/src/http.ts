@@ -78,15 +78,6 @@ function resolveRetryAfterMs(
 	return custom !== undefined && Number.isFinite(custom) && custom >= 0 ? custom : parseRetryAfterMs(headers)
 }
 
-function toFetchBody(body: string | Uint8Array | undefined): string | Uint8Array<ArrayBuffer> | undefined {
-	if (!ArrayBuffer.isView(body)) {
-		return body
-	}
-	return body.buffer instanceof ArrayBuffer
-		? new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
-		: new Uint8Array(body)
-}
-
 /**
  * Sends an HTTP request with retry and backoff for transient failures.
  *
@@ -100,23 +91,28 @@ function toFetchBody(body: string | Uint8Array | undefined): string | Uint8Array
 async function fetchWithRetry(options: FetchWithRetryOptions): Promise<Response> {
 	const policy: RetryPolicy = { ...DEFAULT_RETRY_POLICY, ...options.retry }
 	const maxRetries = Math.max(0, policy.maxRetries)
-	const doFetch = options.fetchImpl ?? fetch
+	const { body: rawBody } = options
+	let body: string | Uint8Array<ArrayBuffer> | undefined = ArrayBuffer.isView(rawBody) ? undefined : rawBody
+	if (ArrayBuffer.isView(rawBody)) {
+		body =
+			rawBody.buffer instanceof ArrayBuffer
+				? new Uint8Array(rawBody.buffer, rawBody.byteOffset, rawBody.byteLength)
+				: new Uint8Array(rawBody)
+	}
 	const init: RequestInit = {
 		method: options.method ?? "POST",
 		headers: options.headers,
-		body: toFetchBody(options.body),
+		body,
 		signal: options.signal
 	}
 
 	for (let attempt = 0; ; attempt += 1) {
-		const backoffMs = Math.min(policy.maxDelayMs, policy.initialDelayMs * policy.multiplier ** attempt)
-		const response = await doFetch(options.url, init).catch((error: unknown) => {
+		const response = await (options.fetchImpl ?? fetch)(options.url, init).catch((error: unknown) => {
 			if (attempt >= maxRetries || options.signal?.aborted === true) {
 				throw error
 			}
 		})
-
-		let delayMs = backoffMs
+		let delayMs = Math.min(policy.maxDelayMs, policy.initialDelayMs * policy.multiplier ** attempt)
 		if (response !== undefined) {
 			if (response.ok) {
 				return response
@@ -132,9 +128,8 @@ async function fetchWithRetry(options: FetchWithRetryOptions): Promise<Response>
 				throw new HarnessHttpError(response.status, await response.text().catch(() => ""), retryAfterMs)
 			}
 			await response.body?.cancel().catch(() => undefined)
-			delayMs = retryAfterMs ?? backoffMs
+			delayMs = retryAfterMs ?? delayMs
 		}
-
 		options.signal?.throwIfAborted()
 		if (delayMs > 0) {
 			await setTimeout(delayMs, undefined, { signal: options.signal })
