@@ -36,45 +36,29 @@ function buildAccountCredential(account: AccountRecord, store: CantosStore): Pro
 	}
 }
 
-function deriveTitleFromItems(items: readonly ConversationItem[]): string | undefined {
-	for (const item of items) {
-		if (item.type === "message" && item.role === "user") {
-			const text = item.content
-				.map((part) => part.text)
-				.join(" ")
-				.trim()
-			if (text.length > 0) {
-				return text.length > 60 ? `${text.slice(0, 57)}...` : text
-			}
-		}
-	}
-	return undefined
-}
-
-function normalizeInputItems(input: string | ConversationItem[]): ConversationItem[] {
-	if (typeof input !== "string") {
-		return input
-	}
-	return [
-		{
-			id: `item_${randomUUID()}`,
-			type: "message",
-			role: "user",
-			content: [{ type: "input_text", text: input }],
-			created_at: Date.now()
-		}
-	]
-}
-
 async function persistIncomingTurn(
 	store: CantosStore,
 	conversation: ConversationDetail,
 	opts: { inputItems: ConversationItem[]; accountId: string; model?: ModelId }
 ): Promise<void> {
 	await store.appendItems(conversation.id, opts.inputItems)
-	const nextTitle = conversation.title === "New Chat" ? deriveTitleFromItems(opts.inputItems) : undefined
+	let title = ""
+	if (conversation.title === "New Chat") {
+		for (const item of opts.inputItems) {
+			if (item.type === "message" && item.role === "user") {
+				const text = item.content
+					.map((part) => part.text)
+					.join(" ")
+					.trim()
+				if (text.length > 0) {
+					title = text.length > 60 ? `${text.slice(0, 57)}...` : text
+					break
+				}
+			}
+		}
+	}
 	await store.updateConversation(conversation.id, {
-		title: nextTitle,
+		title: title.length > 0 ? title : undefined,
 		defaultAccountId: opts.accountId,
 		defaultModel: opts.model
 	})
@@ -151,7 +135,18 @@ async function handleCreateResponse(
 	if (!targets.ok) {
 		return ctx.json({ error: targets.error }, 404)
 	}
-	const inputItems = normalizeInputItems(parsed.data.input)
+	const inputItems: ConversationItem[] =
+		typeof parsed.data.input === "string"
+			? [
+					{
+						id: `item_${randomUUID()}`,
+						type: "message",
+						role: "user",
+						content: [{ type: "input_text", text: parsed.data.input }],
+						created_at: Date.now()
+					}
+				]
+			: parsed.data.input
 	await persistIncomingTurn(deps.store, targets.conversation, {
 		inputItems,
 		accountId: targets.account.id,
