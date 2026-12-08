@@ -58,34 +58,6 @@ function formatResponseErrorEvent(
 	}
 }
 
-/** Creates an assistant `message` item carrying `output_text`. */
-function makeAssistantMessageItem(id: string, text: string, provider: ConversationItemProvider): ConversationItem {
-	return {
-		id,
-		type: "message",
-		role: "assistant",
-		content: [{ type: "output_text", text }],
-		provider,
-		created_at: Date.now()
-	}
-}
-
-/** Creates a provider-attributed `reasoning` item with an optional cryptographic signature. */
-function makeReasoningItem(
-	id: string,
-	summary: string,
-	opts: { provider: ConversationItemProvider; signature?: string }
-): ConversationItem {
-	return {
-		id,
-		type: "reasoning",
-		summary,
-		...(opts.signature === undefined ? {} : { signature: opts.signature }),
-		provider: opts.provider,
-		created_at: Date.now()
-	}
-}
-
 /**
  * Emits `function_call` and `function_call_output` stream lifecycle events around a tool execution.
  *
@@ -126,12 +98,4 @@ async function* emitToolCallExecution(
 	return result
 }
 
-export {
-	addResponseUsage,
-	emitToolCallExecution,
-	formatResponseErrorEvent,
-	isPlainRecord,
-	makeAssistantMessageItem,
-	makeReasoningItem,
-	parseJsonRecord
-}
+export { addResponseUsage, emitToolCallExecution, formatResponseErrorEvent, isPlainRecord, parseJsonRecord }

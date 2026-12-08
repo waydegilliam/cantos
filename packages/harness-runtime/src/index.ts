@@ -22,8 +22,6 @@ export {
 	emitToolCallExecution,
 	formatResponseErrorEvent,
 	isPlainRecord,
-	makeAssistantMessageItem,
-	makeReasoningItem,
 	parseJsonRecord
 } from "./responses.ts"
 export { parseSseStream } from "./sse.ts"

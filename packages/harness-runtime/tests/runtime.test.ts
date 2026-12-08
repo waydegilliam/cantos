@@ -2,14 +2,7 @@ import { BackgroundTaskRegistry } from "#/background-tasks.ts"
 import { compressGzip, compressZstd, fetchWithRetry, HarnessHttpError, parseRetryAfterMs } from "#/http.ts"
 import { postOauthToken } from "#/oauth-token.ts"
 import { generatePkce, startLoopbackCallbackServer } from "#/oauth.ts"
-import {
-	addResponseUsage,
-	emitToolCallExecution,
-	formatResponseErrorEvent,
-	makeAssistantMessageItem,
-	makeReasoningItem,
-	parseJsonRecord
-} from "#/responses.ts"
+import { addResponseUsage, emitToolCallExecution, formatResponseErrorEvent, parseJsonRecord } from "#/responses.ts"
 import { parseSseStream, type SseEvent } from "#/sse.ts"
 import { createServer } from "node:http"
 import { createConnection } from "node:net"
@@ -581,19 +574,6 @@ describe("shared response helpers", () => {
 		expect(parseJsonRecord("{bad")).toBeUndefined()
 
 		const provider = { type: "claude" as const, model: "claude-opus-5-5" as const, account_id: "acct_1" }
-		expect(makeAssistantMessageItem("m1", "hi", provider)).toMatchObject({
-			id: "m1",
-			type: "message",
-			role: "assistant",
-			content: [{ type: "output_text", text: "hi" }],
-			provider
-		})
-		expect(makeReasoningItem("r1", "thought", { provider, signature: "sig_1" })).toMatchObject({
-			id: "r1",
-			type: "reasoning",
-			summary: "thought",
-			signature: "sig_1"
-		})
 
 		const events: ResponseStreamEvent[] = []
 		const gen = emitToolCallExecution({ callId: "c1", name: "Bash", arguments: "{}" }, provider, () =>
