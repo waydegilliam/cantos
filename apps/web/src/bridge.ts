@@ -87,4 +87,3 @@ async function setAttentionCount(count: number): Promise<void> {
 }
 
 export { isNativeShell, openExternal, ping, setAttentionCount }
-export type { PingResult }
