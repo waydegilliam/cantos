@@ -4,12 +4,17 @@ import {
 	type CreateAccountInput,
 	type CreateConversationInput,
 	toProviderAccount,
-	type UpdateAccountTokensInput,
 	type UpdateConversationInput
 } from "#/database/store.ts"
 import { randomUUID } from "node:crypto"
 
-import type { Conversation, ConversationDetail, ConversationItem, ProviderAccount } from "@cantos/core"
+import type {
+	Conversation,
+	ConversationDetail,
+	ConversationItem,
+	ProviderAccount,
+	ProviderAccountOauthTokens
+} from "@cantos/core"
 
 /** In-memory CantosStore implementation for fast unit and route tests. */
 class MemoryStore implements CantosStore {
@@ -46,7 +51,7 @@ class MemoryStore implements CantosStore {
 		return Promise.resolve(toProviderAccount(record))
 	}
 
-	updateAccountTokens(id: string, tokens: UpdateAccountTokensInput): Promise<void> {
+	updateAccountTokens(id: string, tokens: ProviderAccountOauthTokens): Promise<void> {
 		const existing = this.#accounts.get(id)
 		if (existing !== undefined) {
 			existing.providerAccountId = tokens.providerAccountId ?? existing.providerAccountId

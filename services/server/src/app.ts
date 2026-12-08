@@ -19,14 +19,7 @@ function createServerApp(deps: ServerAppDeps): Hono {
 	app.get("/health", (ctx) => ctx.json({ ok: true }))
 	app.route("/api/accounts", createAccountsRoutes(deps.store))
 	app.route("/v1/conversations", createConversationsRoutes(deps.store))
-	app.route(
-		"/v1/responses",
-		createResponsesRoutes({
-			store: deps.store,
-			adapters: deps.adapters,
-			getVirtualEnv: deps.getVirtualEnv
-		})
-	)
+	app.route("/v1/responses", createResponsesRoutes(deps))
 
 	return app
 }

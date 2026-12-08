@@ -4,14 +4,14 @@ import { JustBashVirtualEnvironment } from "#/runtime/virtual-env.ts"
 import { describe, expect, it } from "vitest"
 import { z } from "zod"
 
-import { ConversationDetail, type HarnessAdapter, ModelId, ResponseStreamEvent } from "@cantos/core"
+import { ConversationDetail, type HarnessAdapter, MODEL_DEFAULTS, ModelId, ResponseStreamEvent } from "@cantos/core"
 
 function createFakeAdapter(id: "claude" | "codex", replyPrefix: string): HarnessAdapter {
 	return {
 		id,
 		async *streamResponse(ctx) {
 			await Promise.resolve()
-			const model = ModelId.parse(ctx.model ?? (id === "claude" ? "claude-opus-5-5" : "gpt-6.2-sol"))
+			const model = ModelId.parse(ctx.model ?? MODEL_DEFAULTS[id][0])
 			const provider = { type: id, model, account_id: ctx.accountId }
 			yield {
 				type: "response.created",

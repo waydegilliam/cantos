@@ -29,8 +29,7 @@ async function handleCreateConversation(ctx: Context, store: CantosStore): Promi
 	return ctx.json(conversation, 201)
 }
 
-async function handleUpdateConversation(ctx: Context, store: CantosStore): Promise<Response> {
-	const id = ctx.req.param("id") ?? ""
+async function handleUpdateConversation(ctx: Context, id: string, store: CantosStore): Promise<Response> {
 	const parsed = UpdateConversation.safeParse(await ctx.req.json().catch(() => undefined))
 	if (!parsed.success) {
 		return ctx.json({ error: parsed.error.message }, 400)
@@ -43,8 +42,8 @@ async function handleUpdateConversation(ctx: Context, store: CantosStore): Promi
 	return updated === undefined ? ctx.json({ error: "Conversation not found" }, 404) : ctx.json(updated)
 }
 
-async function handleAppendItems(ctx: Context, store: CantosStore): Promise<Response> {
-	const conversation = await store.getConversation(ctx.req.param("id") ?? "")
+async function handleAppendItems(ctx: Context, id: string, store: CantosStore): Promise<Response> {
+	const conversation = await store.getConversation(id)
 	if (conversation === undefined) {
 		return ctx.json({ error: "Conversation not found" }, 404)
 	}
@@ -65,13 +64,13 @@ function createConversationsRoutes(store: CantosStore): Hono {
 		const conversation = await store.getConversation(ctx.req.param("id"))
 		return conversation === undefined ? ctx.json({ error: "Conversation not found" }, 404) : ctx.json(conversation)
 	})
-	router.patch("/:id", (ctx) => handleUpdateConversation(ctx, store))
+	router.patch("/:id", (ctx) => handleUpdateConversation(ctx, ctx.req.param("id"), store))
 	router.delete("/:id", async (ctx) => {
 		const id = ctx.req.param("id")
 		const deleted = await store.deleteConversation(id)
 		return deleted ? ctx.json({ id, deleted: true }) : ctx.json({ error: "Conversation not found" }, 404)
 	})
-	router.post("/:id/items", (ctx) => handleAppendItems(ctx, store))
+	router.post("/:id/items", (ctx) => handleAppendItems(ctx, ctx.req.param("id"), store))
 	return router
 }
 

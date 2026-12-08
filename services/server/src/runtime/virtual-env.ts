@@ -23,11 +23,11 @@ class JustBashVirtualEnvironment implements HarnessToolEnvironment {
 	private readonly fs: InMemoryFs
 	private readonly bash: Bash
 
-	constructor(initialFiles: Record<string, string> = {}, rootDir = DEFAULT_ROOT) {
-		this.rootDir = rootDir
+	constructor(initialFiles: Record<string, string> = {}) {
+		this.rootDir = DEFAULT_ROOT
 		const seeded = Object.fromEntries(
 			Object.entries(initialFiles).map(([filePath, content]) => [
-				normalizeVirtualPath(rootDir, filePath),
+				normalizeVirtualPath(DEFAULT_ROOT, filePath),
 				content
 			])
 		)
@@ -35,9 +35,9 @@ class JustBashVirtualEnvironment implements HarnessToolEnvironment {
 		this.fs = new InMemoryFs(seeded)
 		this.bash = new Bash({
 			fs: this.fs,
-			cwd: rootDir,
+			cwd: DEFAULT_ROOT,
 			env: {
-				HOME: rootDir,
+				HOME: DEFAULT_ROOT,
 				PATH: "/usr/local/bin:/usr/bin:/bin",
 				CANTOS_TIER: "virtual"
 			}
