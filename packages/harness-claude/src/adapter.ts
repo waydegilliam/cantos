@@ -25,9 +25,7 @@ import {
 	addResponseUsage,
 	BackgroundTaskRegistry,
 	emitToolCallExecution,
-	formatResponseErrorEvent,
-	makeAssistantMessageItem,
-	makeReasoningItem
+	formatResponseErrorEvent
 } from "@cantos/harness-runtime"
 
 const MAX_TOOL_ROUNDS = 48
@@ -40,33 +38,59 @@ function createStreamCallbacks(
 	queuedEvents: ResponseStreamEvent[],
 	provider: ConversationItemProvider
 ): ClaudeStreamCallbacks {
-	const blockItemIds = new Map<number, string>()
-	const emit = (idx: number, fn: (itemId: string) => ResponseStreamEvent) => {
-		const itemId = blockItemIds.get(idx)
-		if (itemId !== undefined) {
-			queuedEvents.push(fn(itemId))
-		}
-	}
+	const blockItems = new Map<number, ConversationItem>()
 	const startBlock = (idx: number, item: ConversationItem) => {
-		blockItemIds.set(idx, item.id)
+		blockItems.set(idx, item)
 		queuedEvents.push({ type: "response.output_item.added", item })
 	}
 	return {
-		onTextStart: (idx) => startBlock(idx, makeAssistantMessageItem(`item_${randomUUID()}`, "", provider)),
-		onTextDelta: (idx, delta) => emit(idx, (id) => ({ type: "response.output_text.delta", item_id: id, delta })),
-		onTextEnd: (idx, text) =>
-			emit(idx, (id) => ({
-				type: "response.output_item.done",
-				item: makeAssistantMessageItem(id, text, provider)
-			})),
-		onThinkingStart: (idx) => startBlock(idx, makeReasoningItem(`item_${randomUUID()}`, "", { provider })),
-		onThinkingDelta: (idx, delta) =>
-			emit(idx, (id) => ({ type: "response.reasoning_summary_text.delta", item_id: id, delta })),
-		onThinkingEnd: (idx, summary, signature) =>
-			emit(idx, (id) => ({
-				type: "response.output_item.done",
-				item: makeReasoningItem(id, summary, { provider, signature })
-			}))
+		onTextStart: (idx) =>
+			startBlock(idx, {
+				id: `item_${randomUUID()}`,
+				type: "message",
+				role: "assistant",
+				content: [{ type: "output_text", text: "" }],
+				provider,
+				created_at: Date.now()
+			}),
+		onTextDelta: (idx, delta) => {
+			const item = blockItems.get(idx)
+			if (item !== undefined) {
+				queuedEvents.push({ type: "response.output_text.delta", item_id: item.id, delta })
+			}
+		},
+		onTextEnd: (idx, text) => {
+			const item = blockItems.get(idx)
+			if (item?.type === "message") {
+				queuedEvents.push({
+					type: "response.output_item.done",
+					item: { ...item, content: [{ type: "output_text", text }] }
+				})
+			}
+		},
+		onThinkingStart: (idx) =>
+			startBlock(idx, {
+				id: `item_${randomUUID()}`,
+				type: "reasoning",
+				summary: "",
+				provider,
+				created_at: Date.now()
+			}),
+		onThinkingDelta: (idx, delta) => {
+			const item = blockItems.get(idx)
+			if (item !== undefined) {
+				queuedEvents.push({ type: "response.reasoning_summary_text.delta", item_id: item.id, delta })
+			}
+		},
+		onThinkingEnd: (idx, summary, signature) => {
+			const item = blockItems.get(idx)
+			if (item?.type === "reasoning") {
+				queuedEvents.push({
+					type: "response.output_item.done",
+					item: { ...item, summary, ...(signature === undefined ? {} : { signature }) }
+				})
+			}
+		}
 	}
 }
 
