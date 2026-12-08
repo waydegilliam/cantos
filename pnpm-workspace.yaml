@@ -1,6 +1,7 @@
 packages:
     - apps/*
     - packages/*
+    - services/*
 
 minimumReleaseAge: 10080
 saveExact: true
@@ -12,6 +13,11 @@ dedupePeerDependents: true
 dedupeDirectDeps: true
 
 catalog:
+    "@hono/node-server": 2.1.11
+    drizzle-orm: 0.45.4
+    hono: 4.13.19
+    just-bash: 3.6.1
+    pg: 8.23.1
     react: 19.3.1
     react-dom: 19.3.1
     tailwindcss: 4.3.5
@@ -21,12 +27,16 @@ catalogs:
     dev:
         "@tailwindcss/vite": 4.3.5
         "@types/node": 26.6.6
+        "@types/pg": 8.23.1
         "@types/react": 19.3.0
         "@types/react-dom": 19.3.0
+        drizzle-kit: 0.31.11
 
 allowBuilds:
+    "@mongodb-js/zstd": false
     "@tailwindcss/oxide": true
     esbuild: true
+    node-liblzma: false
 
 overrides:
     react: 19.3.1

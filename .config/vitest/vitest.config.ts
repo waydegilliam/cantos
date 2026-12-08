@@ -40,6 +40,10 @@ const projects: TestProjectConfiguration[] = [
 		root: "packages/harness-codex"
 	}),
 	definePackageProject({
+		name: "server",
+		root: "services/server"
+	}),
+	definePackageProject({
 		name: "web",
 		root: "apps/web"
 	})

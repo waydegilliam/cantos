@@ -1,0 +1,77 @@
+import type { CantosStore } from "#/database/store.ts"
+import { parseJsonBody } from "#/routes/parse-json.ts"
+import { type Context, Hono } from "hono"
+import { z } from "zod"
+
+import { ConversationCreateRequest, ConversationItem, ModelId } from "@cantos/core"
+
+const UpdateConversation = z.object({
+	title: z.string().min(1).max(200).optional(),
+	default_account_id: z.string().optional(),
+	default_model: ModelId.optional()
+})
+
+const AppendItems = z.object({
+	items: z.array(ConversationItem).min(1)
+})
+
+async function handleCreateConversation(ctx: Context, store: CantosStore): Promise<Response> {
+	const parsed = await parseJsonBody(ctx, ConversationCreateRequest, {})
+	if (!parsed.ok) {
+		return parsed.response
+	}
+	const conversation = await store.createConversation({
+		title: parsed.data.title,
+		defaultAccountId: parsed.data.default_account_id,
+		defaultModel: parsed.data.default_model,
+		metadata: parsed.data.metadata
+	})
+	return ctx.json(conversation, 201)
+}
+
+async function handleUpdateConversation(ctx: Context, id: string, store: CantosStore): Promise<Response> {
+	const parsed = await parseJsonBody(ctx, UpdateConversation)
+	if (!parsed.ok) {
+		return parsed.response
+	}
+	const updated = await store.updateConversation(id, {
+		title: parsed.data.title,
+		defaultAccountId: parsed.data.default_account_id,
+		defaultModel: parsed.data.default_model
+	})
+	return updated === undefined ? ctx.json({ error: "Conversation not found" }, 404) : ctx.json(updated)
+}
+
+async function handleAppendItems(ctx: Context, id: string, store: CantosStore): Promise<Response> {
+	const conversation = await store.getConversation(id)
+	if (conversation === undefined) {
+		return ctx.json({ error: "Conversation not found" }, 404)
+	}
+	const parsed = await parseJsonBody(ctx, AppendItems)
+	if (!parsed.ok) {
+		return parsed.response
+	}
+	const appended = await store.appendItems(conversation.id, parsed.data.items)
+	return ctx.json({ object: "list", data: appended }, 201)
+}
+
+/** Registers OpenAI-Responses-API-style /v1/conversations routes. */
+function createConversationsRoutes(store: CantosStore): Hono {
+	const router = new Hono()
+	router.get("/", async (ctx) => ctx.json({ object: "list", data: await store.listConversations() }))
+	router.post("/", (ctx) => handleCreateConversation(ctx, store))
+	router.get("/:id", async (ctx) => {
+		const conversation = await store.getConversation(ctx.req.param("id"))
+		return conversation === undefined ? ctx.json({ error: "Conversation not found" }, 404) : ctx.json(conversation)
+	})
+	router.patch("/:id", (ctx) => handleUpdateConversation(ctx, ctx.req.param("id"), store))
+	router.delete("/:id", async (ctx) => {
+		const id = ctx.req.param("id")
+		const deleted = await store.deleteConversation(id)
+		return deleted ? ctx.json({ id, deleted: true }) : ctx.json({ error: "Conversation not found" }, 404)
+	})
+	router.post("/:id/items", (ctx) => handleAppendItems(ctx, ctx.req.param("id"), store))
+	return router
+}
+
+export { createConversationsRoutes }
