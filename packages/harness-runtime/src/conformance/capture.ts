@@ -3,7 +3,7 @@ import { once } from "node:events"
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { buffer, text } from "node:stream/consumers"
 
 import { type CapturedHttpRequest, decodeJsonRequestBody, normalizeCapturedRequest } from "./normalize.ts"
@@ -158,14 +158,26 @@ function writeSseResponse(
 }
 
 /**
- * Persists a captured `GoldenRequestsFixture` JSON file, creating parent directories.
+ * Executes a harness capture function and persists its golden fixture when run directly as a CLI script.
  *
- * Writes formatted JSON with a trailing newline so golden fixture diffs stay
- * readable and match `oxfmt` expectations.
+ * Skips execution when the capture module is imported by tests, keeping the
+ * entrypoint guard, fixture serialization, and summary logging consistent across harnesses.
  */
-function writeGoldenFixture(outPath: string, fixture: GoldenRequestsFixture): void {
-	mkdirSync(dirname(outPath), { recursive: true })
-	writeFileSync(outPath, `${JSON.stringify(fixture, undefined, 2)}\n`, "utf8")
+async function runCaptureScript(opts: {
+	scriptPath: string
+	outPath: string
+	capture: () => Promise<GoldenRequestsFixture>
+}): Promise<boolean> {
+	if (process.argv[1] === undefined || resolve(process.argv[1]) !== resolve(opts.scriptPath)) {
+		return false
+	}
+	const fixture = await opts.capture()
+	mkdirSync(dirname(opts.outPath), { recursive: true })
+	writeFileSync(opts.outPath, `${JSON.stringify(fixture, undefined, 2)}\n`, "utf8")
+	console.log(
+		`Captured ${fixture.requests.length} ${fixture.harness} rounds (${fixture.cliVersion}) -> ${opts.outPath}`
+	)
+	return true
 }
 
 /**
@@ -247,9 +259,9 @@ export {
 	readCliVersion,
 	readMiseToolVersion,
 	recordCapturedRequest,
+	runCaptureScript,
 	runCli,
 	runWithCaptureDirs,
-	writeGoldenFixture,
 	writeSseResponse
 }
 export type { GoldenRequestsFixture }

@@ -4,9 +4,9 @@ export {
 	readCliVersion,
 	readMiseToolVersion,
 	recordCapturedRequest,
+	runCaptureScript,
 	runCli,
 	runWithCaptureDirs,
-	writeGoldenFixture,
 	writeSseResponse,
 	type GoldenRequestsFixture
 } from "./capture.ts"

@@ -6,13 +6,14 @@ import {
 	diffCapturedRequests,
 	listenLocal,
 	normalizeCapturedRequest,
-	readMiseToolVersion
+	readMiseToolVersion,
+	runCaptureScript
 } from "#/conformance/index.ts"
 import { compressGzip } from "#/http.ts"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 describe("conformance normalization and diffing", () => {
 	it("normalizes headers, auth secrets, cwd paths, UUIDs, and ISO dates", () => {
@@ -217,6 +218,56 @@ describe("conformance normalization and diffing", () => {
 			await new Promise<void>((resolve) => {
 				server.close(() => resolve())
 			})
+		}
+	})
+
+	it("runs capture scripts only when invoked directly and writes formatted golden JSON", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "cantos-capture-script-"))
+		const outPath = join(dir, "upstream", "golden-requests.json")
+		const capture = vi.fn(() =>
+			Promise.resolve({
+				harness: "claude",
+				cliVersion: "2.1.325",
+				model: "claude-sonnet-4-6",
+				prompt: "hi",
+				captureFlags: ["--print"],
+				requests: []
+			})
+		)
+		const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined)
+		try {
+			const skipped = await runCaptureScript({
+				scriptPath: join(dir, "other-script.ts"),
+				outPath,
+				capture
+			})
+			expect(skipped).toBe(false)
+			expect(capture).not.toHaveBeenCalled()
+			expect(existsSync(outPath)).toBe(false)
+
+			const [, invokedPath] = process.argv
+			expect(invokedPath).toBeDefined()
+			if (invokedPath !== undefined) {
+				const ran = await runCaptureScript({
+					scriptPath: invokedPath,
+					outPath,
+					capture
+				})
+				expect(ran).toBe(true)
+				expect(capture).toHaveBeenCalledOnce()
+				expect(JSON.parse(readFileSync(outPath, "utf8"))).toEqual({
+					harness: "claude",
+					cliVersion: "2.1.325",
+					model: "claude-sonnet-4-6",
+					prompt: "hi",
+					captureFlags: ["--print"],
+					requests: []
+				})
+				expect(logSpy).toHaveBeenCalledWith(`Captured 0 claude rounds (2.1.325) -> ${outPath}`)
+			}
+		} finally {
+			logSpy.mockRestore()
+			rmSync(dir, { recursive: true, force: true })
 		}
 	})
 })
