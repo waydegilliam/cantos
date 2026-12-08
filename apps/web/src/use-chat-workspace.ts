@@ -26,7 +26,7 @@ interface WorkspaceRefs {
 
 function makeOptimisticUserItem(text: string): ConversationItem {
 	return {
-		id: `local_${Date.now()}`,
+		id: `local_${crypto.randomUUID()}`,
 		type: "message",
 		role: "user",
 		content: [{ type: "input_text", text }],
@@ -143,8 +143,7 @@ function useInitialLoad(opts: {
 	useEffect(() => {
 		void (async () => {
 			try {
-				await refreshAccounts()
-				const list = await listConversations()
+				const [, list] = await Promise.all([refreshAccounts(), listConversations()])
 				setConversations(list)
 				if (list[0] !== undefined) {
 					await loadConversation(list[0].id)
@@ -209,17 +208,20 @@ function useChatActions(opts: {
 		const conversationId = opts.conv.activeId ?? (await createNewChat())
 		opts.conv.setItems((prev) => [...prev, makeOptimisticUserItem(text)])
 		opts.setIsStreaming(true)
-		await runStreamingTurn({
-			conversationId,
-			text,
-			accountId: opts.acct.selectedAccountId,
-			model: opts.acct.selectedModel,
-			refs: opts.refs,
-			onItemsUpdate: opts.conv.setItems,
-			onError: opts.setErrorMessage
-		})
-		opts.conv.setConversations(await listConversations())
-		opts.setIsStreaming(false)
+		try {
+			await runStreamingTurn({
+				conversationId,
+				text,
+				accountId: opts.acct.selectedAccountId,
+				model: opts.acct.selectedModel,
+				refs: opts.refs,
+				onItemsUpdate: opts.conv.setItems,
+				onError: opts.setErrorMessage
+			})
+			opts.conv.setConversations(await listConversations())
+		} finally {
+			opts.setIsStreaming(false)
+		}
 	}
 
 	return {

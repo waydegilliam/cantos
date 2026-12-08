@@ -27,6 +27,13 @@ const OauthStatusResult = z.object({
 })
 type OauthStatusResult = z.infer<typeof OauthStatusResult>
 
+const AccountsEnvelope = z.object({ accounts: z.array(ProviderAccount) })
+const AccountEnvelope = z.object({ account: ProviderAccount })
+const ConversationsEnvelope = z.object({ data: z.array(Conversation) })
+const DeletedEnvelope = z.object({ deleted: z.boolean() })
+const StatusEnvelope = z.object({ status: z.string() })
+const FRAME_SEPARATOR = /\r?\n\r?\n/u
+
 async function jsonRequest<TValue>(url: string, schema: z.ZodType<TValue>, init?: RequestInit): Promise<TValue> {
 	const headers = new Headers(init?.headers)
 	if (!headers.has("content-type")) {
@@ -41,8 +48,8 @@ async function jsonRequest<TValue>(url: string, schema: z.ZodType<TValue>, init?
 }
 
 async function listAccounts(): Promise<ProviderAccount[]> {
-	const data = await jsonRequest("/api/accounts", z.object({ accounts: z.array(ProviderAccount) }))
-	return data.accounts
+	const { accounts } = await jsonRequest("/api/accounts", AccountsEnvelope)
+	return accounts
 }
 
 async function connectApiKeyAccount(input: {
@@ -50,7 +57,7 @@ async function connectApiKeyAccount(input: {
 	label: string
 	apiKey: string
 }): Promise<ProviderAccount> {
-	const data = await jsonRequest("/api/accounts/api-key", z.object({ account: ProviderAccount }), {
+	const data = await jsonRequest("/api/accounts/api-key", AccountEnvelope, {
 		method: "POST",
 		body: JSON.stringify(input)
 	})
@@ -65,7 +72,7 @@ function startOauthAccount(input: { provider: Provider; label?: string }): Promi
 }
 
 async function completeClaudeOauth(input: { flowId: string; code: string; label?: string }): Promise<ProviderAccount> {
-	const data = await jsonRequest("/api/accounts/oauth/complete", z.object({ account: ProviderAccount }), {
+	const data = await jsonRequest("/api/accounts/oauth/complete", AccountEnvelope, {
 		method: "POST",
 		body: JSON.stringify(input)
 	})
@@ -77,14 +84,12 @@ function pollOauthStatus(flowId: string): Promise<OauthStatusResult> {
 }
 
 async function deleteAccount(id: string): Promise<void> {
-	await jsonRequest(`/api/accounts/${encodeURIComponent(id)}`, z.object({ deleted: z.boolean() }), {
-		method: "DELETE"
-	})
+	await jsonRequest(`/api/accounts/${encodeURIComponent(id)}`, DeletedEnvelope, { method: "DELETE" })
 }
 
 async function listConversations(): Promise<Conversation[]> {
-	const data = await jsonRequest("/v1/conversations", z.object({ data: z.array(Conversation) }))
-	return data.data
+	const { data } = await jsonRequest("/v1/conversations", ConversationsEnvelope)
+	return data
 }
 
 function createConversation(input?: {
@@ -103,53 +108,20 @@ function getConversation(id: string): Promise<ConversationDetail> {
 }
 
 async function deleteConversation(id: string): Promise<void> {
-	await jsonRequest(`/v1/conversations/${encodeURIComponent(id)}`, z.object({ deleted: z.boolean() }), {
-		method: "DELETE"
-	})
+	await jsonRequest(`/v1/conversations/${encodeURIComponent(id)}`, DeletedEnvelope, { method: "DELETE" })
 }
 
 async function cancelResponse(responseId: string): Promise<void> {
-	await jsonRequest(`/v1/responses/${encodeURIComponent(responseId)}/cancel`, z.object({ status: z.string() }), {
-		method: "POST"
-	})
+	await jsonRequest(`/v1/responses/${encodeURIComponent(responseId)}/cancel`, StatusEnvelope, { method: "POST" })
 }
 
-function parseDataLine(dataLine: string): ResponseStreamEvent {
-	const raw: unknown = JSON.parse(dataLine.slice(5).trim())
-	return ResponseStreamEvent.parse(raw)
-}
-
-function extractSseFrames(buffer: string): { frames: ResponseStreamEvent[]; remainder: string } {
-	const blocks = buffer.split("\n\n")
-	const remainder = blocks.pop() ?? ""
-	const frames: ResponseStreamEvent[] = []
-	for (const block of blocks) {
-		const dataLine = block.split("\n").find((line) => line.startsWith("data:"))
-		if (dataLine !== undefined) {
-			frames.push(parseDataLine(dataLine))
-		}
-	}
-	return { frames, remainder }
-}
-
-interface SsePumpState {
-	reader: ReadableStreamDefaultReader<Uint8Array>
-	onEvent: (event: ResponseStreamEvent) => void
-	decoder: TextDecoder
-	buffer: string
-}
-
-async function pumpSseReader(state: SsePumpState): Promise<void> {
-	const chunk = await state.reader.read()
-	if (chunk.done) {
+function emitSseBlock(block: string, onEvent: (event: ResponseStreamEvent) => void): void {
+	const dataLine = block.split("\n").find((line) => line.startsWith("data:"))
+	if (dataLine === undefined) {
 		return
 	}
-	const nextBuffer = `${state.buffer}${state.decoder.decode(chunk.value, { stream: true })}`
-	const parsed = extractSseFrames(nextBuffer)
-	for (const frame of parsed.frames) {
-		state.onEvent(frame)
-	}
-	await pumpSseReader({ ...state, buffer: parsed.remainder })
+	const raw: unknown = JSON.parse(dataLine.slice(5).trim())
+	onEvent(ResponseStreamEvent.parse(raw))
 }
 
 /** Streams POST /v1/responses SSE frames for a conversation turn. */
@@ -168,12 +140,26 @@ async function streamConversationResponse(
 		const detail = await response.text().catch(() => response.statusText)
 		throw new Error(detail || `HTTP ${response.status}`)
 	}
-	const reader = response.body.getReader()
-	try {
-		await pumpSseReader({ reader, onEvent, decoder: new TextDecoder(), buffer: "" })
-	} finally {
-		reader.releaseLock()
-	}
+
+	let buffer = ""
+	await response.body.pipeThrough(new TextDecoderStream()).pipeTo(
+		new WritableStream({
+			write(chunk) {
+				buffer += chunk
+				const blocks = buffer.split(FRAME_SEPARATOR)
+				buffer = blocks.pop() ?? ""
+				for (const block of blocks) {
+					emitSseBlock(block, onEvent)
+				}
+			},
+			close() {
+				if (buffer.length > 0) {
+					emitSseBlock(buffer, onEvent)
+				}
+			}
+		}),
+		{ signal }
+	)
 }
 
 export {
