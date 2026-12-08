@@ -253,7 +253,12 @@ function useChatWorkspace() {
 		setErrorMessage
 	})
 	return {
-		...acct,
+		accounts: acct.accounts,
+		selectedAccountId: acct.selectedAccountId,
+		selectedModel: acct.selectedModel,
+		handleSelectModel: acct.handleSelectModel,
+		handleRefreshAccounts: acct.handleRefreshAccounts,
+		handleSelectAccount: acct.handleSelectAccount,
 		...actions,
 		conversations: conv.conversations,
 		activeId: conv.activeId,

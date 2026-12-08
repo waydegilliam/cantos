@@ -172,7 +172,11 @@ function useConnectForm(onChanged: () => Promise<void>, onError: (message?: stri
 
 	const fields = { provider, authType, label, apiKey, oauthFlow, oauthCode, busy }
 	const actions = useConnectActions({
-		...fields,
+		provider,
+		label,
+		apiKey,
+		oauthFlow,
+		oauthCode,
 		setLabel,
 		setApiKey,
 		setOauthFlow,
@@ -262,4 +266,3 @@ function AccountsModal({ accounts, onClose, onChanged }: AccountsModalProps) {
 }
 
 export { AccountsModal }
-export type { AccountsModalProps }

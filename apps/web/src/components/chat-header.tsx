@@ -91,4 +91,3 @@ function ChatHeader(props: ChatHeaderProps) {
 }
 
 export { ChatHeader }
-export type { ChatHeaderProps }

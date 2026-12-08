@@ -176,4 +176,4 @@ export {
 	startOauthAccount,
 	streamConversationResponse
 }
-export type { OauthStartResult, OauthStatusResult }
+export type { OauthStartResult }

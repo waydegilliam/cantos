@@ -84,4 +84,3 @@ function Composer({ disabled, isStreaming, onSend, onStop }: ComposerProps) {
 }
 
 export { Composer }
-export type { ComposerProps }
