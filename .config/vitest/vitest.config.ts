@@ -32,6 +32,10 @@ const projects: TestProjectConfiguration[] = [
 		root: "packages/harness-runtime"
 	}),
 	definePackageProject({
+		name: "harness-claude",
+		root: "packages/harness-claude"
+	}),
+	definePackageProject({
 		name: "web",
 		root: "apps/web"
 	})
