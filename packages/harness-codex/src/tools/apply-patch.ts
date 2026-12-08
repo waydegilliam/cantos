@@ -36,21 +36,6 @@ function parseAddHunk(cursor: PatchCursor, path: string): PatchHunk {
 	return { kind: "add", path, contents: addedLines.join("\n") + (addedLines.length > 0 ? "\n" : "") }
 }
 
-function appendChunkLine(hunkLine: string, oldLines: string[], newLines: string[]): void {
-	if (hunkLine.startsWith("+")) {
-		newLines.push(hunkLine.slice(1))
-	} else if (hunkLine.startsWith("-")) {
-		oldLines.push(hunkLine.slice(1))
-	} else if (hunkLine.startsWith(" ")) {
-		const text = hunkLine.slice(1)
-		oldLines.push(text)
-		newLines.push(text)
-	} else if (hunkLine.length === 0) {
-		oldLines.push("")
-		newLines.push("")
-	}
-}
-
 function stepChunkLine(cursor: PatchCursor, state: { oldLines: string[]; newLines: string[] }): boolean {
 	const hunkLine = cursor.lines[cursor.idx] ?? ""
 	if (hunkLine === "*** End of File") {
@@ -60,25 +45,20 @@ function stepChunkLine(cursor: PatchCursor, state: { oldLines: string[]; newLine
 	if (hunkLine.startsWith("*** ") || hunkLine.startsWith("@@")) {
 		return false
 	}
-	appendChunkLine(hunkLine, state.oldLines, state.newLines)
+	if (hunkLine.startsWith("+")) {
+		state.newLines.push(hunkLine.slice(1))
+	} else if (hunkLine.startsWith("-")) {
+		state.oldLines.push(hunkLine.slice(1))
+	} else if (hunkLine.startsWith(" ")) {
+		const text = hunkLine.slice(1)
+		state.oldLines.push(text)
+		state.newLines.push(text)
+	} else if (hunkLine.length === 0) {
+		state.oldLines.push("")
+		state.newLines.push("")
+	}
 	cursor.idx += 1
 	return true
-}
-
-function readChunkLines(cursor: PatchCursor): UpdateChunk {
-	const state: UpdateChunk = { oldLines: [], newLines: [] }
-	while (cursor.idx < cursor.lines.length && stepChunkLine(cursor, state)) {
-		// Consumed by stepChunkLine.
-	}
-	return state
-}
-
-function parseUpdateChunk(cursor: PatchCursor): UpdateChunk | undefined {
-	if ((cursor.lines[cursor.idx] ?? "").startsWith("@@")) {
-		cursor.idx += 1
-	}
-	const chunk = readChunkLines(cursor)
-	return chunk.oldLines.length > 0 || chunk.newLines.length > 0 ? chunk : undefined
 }
 
 function parseUpdateHunk(cursor: PatchCursor, path: string): PatchHunk {
@@ -89,8 +69,14 @@ function parseUpdateHunk(cursor: PatchCursor, path: string): PatchHunk {
 	}
 	const chunks: UpdateChunk[] = []
 	while (cursor.idx < cursor.lines.length && !(cursor.lines[cursor.idx] ?? "").startsWith("*** ")) {
-		const chunk = parseUpdateChunk(cursor)
-		if (chunk !== undefined) {
+		if ((cursor.lines[cursor.idx] ?? "").startsWith("@@")) {
+			cursor.idx += 1
+		}
+		const chunk: UpdateChunk = { oldLines: [], newLines: [] }
+		while (cursor.idx < cursor.lines.length && stepChunkLine(cursor, chunk)) {
+			// Consumed by stepChunkLine.
+		}
+		if (chunk.oldLines.length > 0 || chunk.newLines.length > 0) {
 			chunks.push(chunk)
 		}
 	}
@@ -112,16 +98,6 @@ function parseNextHunk(cursor: PatchCursor): PatchHunk | undefined {
 	return undefined
 }
 
-function skipToBeginPatch(cursor: PatchCursor): void {
-	while (cursor.idx < cursor.lines.length && cursor.lines[cursor.idx]?.trim().length === 0) {
-		cursor.idx += 1
-	}
-	if (cursor.lines[cursor.idx]?.trim() !== BEGIN_PATCH) {
-		throw new Error("Invalid apply_patch: missing '*** Begin Patch'")
-	}
-	cursor.idx += 1
-}
-
 /**
  * Parses a Codex freeform `apply_patch` payload into structured file hunks.
  *
@@ -132,7 +108,13 @@ function skipToBeginPatch(cursor: PatchCursor): void {
  */
 function parseApplyPatch(raw: string): PatchHunk[] {
 	const cursor: PatchCursor = { lines: raw.replaceAll("\r\n", "\n").split("\n"), idx: 0 }
-	skipToBeginPatch(cursor)
+	while (cursor.idx < cursor.lines.length && cursor.lines[cursor.idx]?.trim().length === 0) {
+		cursor.idx += 1
+	}
+	if (cursor.lines[cursor.idx]?.trim() !== BEGIN_PATCH) {
+		throw new Error("Invalid apply_patch: missing '*** Begin Patch'")
+	}
+	cursor.idx += 1
 	const hunks: PatchHunk[] = []
 	while (cursor.idx < cursor.lines.length) {
 		if ((cursor.lines[cursor.idx] ?? "").trim() === END_PATCH) {
@@ -144,14 +126,6 @@ function parseApplyPatch(raw: string): PatchHunk[] {
 		}
 	}
 	throw new Error("Invalid apply_patch: missing '*** End Patch'")
-}
-
-function matchesAt(
-	lines: readonly string[],
-	pattern: readonly string[],
-	opts: { start: number; eq: (left: string, right: string) => boolean }
-): boolean {
-	return pattern.every((pat, patIdx) => opts.eq(lines[opts.start + patIdx] ?? "", pat))
 }
 
 const LINE_MATCHERS: readonly ((left: string, right: string) => boolean)[] = [
@@ -166,7 +140,7 @@ function seekSequence(lines: readonly string[], pattern: readonly string[], star
 	}
 	for (const eq of LINE_MATCHERS) {
 		for (let lineIdx = startIndex; lineIdx <= lines.length - pattern.length; lineIdx += 1) {
-			if (matchesAt(lines, pattern, { start: lineIdx, eq })) {
+			if (pattern.every((pat, patIdx) => eq(lines[lineIdx + patIdx] ?? "", pat))) {
 				return lineIdx
 			}
 		}
@@ -189,20 +163,6 @@ function applyChunksToContent(original: string, chunks: readonly UpdateChunk[], 
 	return lines.join("\n") + (hadTrailingNewline || lines.length > 0 ? "\n" : "")
 }
 
-async function applyUpdateHunk(
-	hunk: Extract<PatchHunk, { kind: "update" }>,
-	targetPath: string,
-	env: HarnessToolEnvironment
-): Promise<string> {
-	const updated = applyChunksToContent(await env.readFile(targetPath), hunk.chunks, hunk.path)
-	const destPath = hunk.movePath === undefined ? targetPath : resolve(env.rootDir, hunk.movePath)
-	await env.writeFile(destPath, updated)
-	if (hunk.movePath !== undefined && destPath !== targetPath) {
-		await env.exec(`rm -f ${JSON.stringify(targetPath)}`)
-	}
-	return `M ${hunk.movePath ?? hunk.path}`
-}
-
 async function applySingleHunk(hunk: PatchHunk, env: HarnessToolEnvironment): Promise<string> {
 	const targetPath = resolve(env.rootDir, hunk.path)
 	if (hunk.kind === "add") {
@@ -213,7 +173,13 @@ async function applySingleHunk(hunk: PatchHunk, env: HarnessToolEnvironment): Pr
 		await env.exec(`rm -f ${JSON.stringify(targetPath)}`)
 		return `D ${hunk.path}`
 	}
-	return applyUpdateHunk(hunk, targetPath, env)
+	const updated = applyChunksToContent(await env.readFile(targetPath), hunk.chunks, hunk.path)
+	const destPath = hunk.movePath === undefined ? targetPath : resolve(env.rootDir, hunk.movePath)
+	await env.writeFile(destPath, updated)
+	if (hunk.movePath !== undefined && destPath !== targetPath) {
+		await env.exec(`rm -f ${JSON.stringify(targetPath)}`)
+	}
+	return `M ${hunk.movePath ?? hunk.path}`
 }
 
 /**

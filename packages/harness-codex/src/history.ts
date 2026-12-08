@@ -2,43 +2,9 @@ import type { CodexInputItem, CodexToolCall } from "#/client/responses.ts"
 
 import type { ConversationItem } from "@cantos/core"
 
-function renderEnvironmentContext(cwd: string): string {
-	const currentDate = new Date().toISOString().slice(0, 10)
-	const timezone = new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
-	const shell = process.env.SHELL ?? "/bin/sh"
-	return [
-		"<environment_context>",
-		`  <cwd>${cwd}</cwd>`,
-		`  <shell>${shell}</shell>`,
-		`  <current_date>${currentDate}</current_date>`,
-		`  <timezone>${timezone}</timezone>`,
-		"</environment_context>"
-	].join("\n")
-}
-
-function resolveMessageRole(role: string): "user" | "assistant" | "developer" {
-	if (role === "assistant" || role === "developer") {
-		return role
-	}
-	return "user"
-}
-
-function appendFunctionCall(
-	items: CodexInputItem[],
-	item: Extract<ConversationItem, { type: "function_call" }>,
-	customCallIds: Set<string>
-): void {
-	if (item.is_custom === true) {
-		customCallIds.add(item.call_id)
-		items.push({ type: "custom_tool_call", call_id: item.call_id, name: item.name, input: item.arguments })
-	} else {
-		items.push({ type: "function_call", call_id: item.call_id, name: item.name, arguments: item.arguments })
-	}
-}
-
 function appendHistoryItem(items: CodexInputItem[], item: ConversationItem, customCallIds: Set<string>): void {
 	if (item.type === "message") {
-		const role = resolveMessageRole(item.role)
+		const role = item.role === "assistant" || item.role === "developer" ? item.role : "user"
 		const text = item.content.map((part) => part.text).join("\n")
 		if (text.length > 0) {
 			items.push({
@@ -48,7 +14,12 @@ function appendHistoryItem(items: CodexInputItem[], item: ConversationItem, cust
 			})
 		}
 	} else if (item.type === "function_call") {
-		appendFunctionCall(items, item, customCallIds)
+		if (item.is_custom === true) {
+			customCallIds.add(item.call_id)
+			items.push({ type: "custom_tool_call", call_id: item.call_id, name: item.name, input: item.arguments })
+		} else {
+			items.push({ type: "function_call", call_id: item.call_id, name: item.name, arguments: item.arguments })
+		}
 	} else if (item.type === "function_call_output") {
 		items.push(
 			customCallIds.has(item.call_id)
@@ -67,8 +38,19 @@ function appendHistoryItem(items: CodexInputItem[], item: ConversationItem, cust
  * replay cleanly against the Codex Responses API.
  */
 function historyToCodexInput(history: readonly ConversationItem[], cwd: string): CodexInputItem[] {
+	const currentDate = new Date().toISOString().slice(0, 10)
+	const timezone = new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
+	const shell = process.env.SHELL ?? "/bin/sh"
+	const envText = [
+		"<environment_context>",
+		`  <cwd>${cwd}</cwd>`,
+		`  <shell>${shell}</shell>`,
+		`  <current_date>${currentDate}</current_date>`,
+		`  <timezone>${timezone}</timezone>`,
+		"</environment_context>"
+	].join("\n")
 	const items: CodexInputItem[] = [
-		{ type: "message", role: "user", content: [{ type: "input_text", text: renderEnvironmentContext(cwd) }] }
+		{ type: "message", role: "user", content: [{ type: "input_text", text: envText }] }
 	]
 	const customCallIds = new Set<string>()
 	for (const item of history) {

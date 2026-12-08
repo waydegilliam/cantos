@@ -131,26 +131,33 @@ async function startChatGptLogin(): Promise<{
 	}
 }
 
-function refreshChatGptToken(refreshToken: string, doFetch: typeof fetch): Promise<CodexOauthTokenResult> {
-	return exchangeOauthToken(
-		new URLSearchParams({
-			grant_type: "refresh_token",
-			refresh_token: refreshToken,
-			client_id: OAUTH_CLIENT_ID
-		}),
-		doFetch,
-		refreshToken
-	)
-}
-
-async function resolveOauthCredential(
-	credential: Extract<ProviderAccountCredential, { type: "oauth" }>,
+/**
+ * Resolves a per-turn `ProviderAccountCredential` into Codex wire auth.
+ *
+ * Proactively refreshes expiring ChatGPT OAuth tokens (within 5 minutes of
+ * expiry), persists rotated tokens via `onTokenRefresh`, and extracts
+ * `chatgpt_account_id` from JWT claims when not explicitly stored.
+ */
+async function resolveCodexCredential(
+	credential: ProviderAccountCredential,
 	fetchImpl: typeof fetch
 ): Promise<ResolvedCodexAuth> {
+	if (credential.type === "api_key") {
+		const baseUrl = (credential.baseUrl ?? OPENAI_API_BASE_URL).replace(/\/$/u, "")
+		return { baseUrl, bearer: credential.apiKey }
+	}
 	let { accessToken, providerAccountId } = credential
 	const expiresAt = credential.expiresAt ?? Number.POSITIVE_INFINITY
 	if (expiresAt <= Date.now() + REFRESH_MARGIN_MS && credential.refreshToken !== undefined) {
-		const refreshed = await refreshChatGptToken(credential.refreshToken, fetchImpl)
+		const refreshed = await exchangeOauthToken(
+			new URLSearchParams({
+				grant_type: "refresh_token",
+				refresh_token: credential.refreshToken,
+				client_id: OAUTH_CLIENT_ID
+			}),
+			fetchImpl,
+			credential.refreshToken
+		)
 		;({ accessToken } = refreshed)
 		providerAccountId = refreshed.providerAccountId ?? providerAccountId
 		await credential.onTokenRefresh?.({
@@ -165,24 +172,6 @@ async function resolveOauthCredential(
 		bearer: accessToken,
 		accountId: providerAccountId ?? extractJwtClaims(accessToken).providerAccountId
 	}
-}
-
-/**
- * Resolves a per-turn `ProviderAccountCredential` into Codex wire auth.
- *
- * Proactively refreshes expiring ChatGPT OAuth tokens (within 5 minutes of
- * expiry), persists rotated tokens via `onTokenRefresh`, and extracts
- * `chatgpt_account_id` from JWT claims when not explicitly stored.
- */
-function resolveCodexCredential(
-	credential: ProviderAccountCredential,
-	fetchImpl: typeof fetch
-): Promise<ResolvedCodexAuth> {
-	if (credential.type === "api_key") {
-		const baseUrl = (credential.baseUrl ?? OPENAI_API_BASE_URL).replace(/\/$/u, "")
-		return Promise.resolve({ baseUrl, bearer: credential.apiKey })
-	}
-	return resolveOauthCredential(credential, fetchImpl)
 }
 
 export { resolveCodexCredential, startChatGptLogin }

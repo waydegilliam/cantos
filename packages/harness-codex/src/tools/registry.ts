@@ -9,11 +9,6 @@ import { type BackgroundTaskRegistry, parseJsonRecord } from "@cantos/harness-ru
 const APPLY_PATCH_LARK_PATH = join(import.meta.dirname, "../../tools/apply_patch.lark")
 const grammarCache: { value?: string } = {}
 
-function loadApplyPatchGrammar(): string {
-	grammarCache.value ??= readFileSync(APPLY_PATCH_LARK_PATH, "utf8")
-	return grammarCache.value
-}
-
 const EXEC_TOOL_DEFS: readonly CodexToolDef[] = [
 	{
 		type: "function",
@@ -100,6 +95,7 @@ const AUX_TOOL_DEFS: readonly CodexToolDef[] = [
  * so the model emits raw freeform patches instead of JSON-escaped diffs.
  */
 function getNativeCodexTools(): CodexToolDef[] {
+	grammarCache.value ??= readFileSync(APPLY_PATCH_LARK_PATH, "utf8")
 	return [
 		...EXEC_TOOL_DEFS,
 		{
@@ -107,7 +103,7 @@ function getNativeCodexTools(): CodexToolDef[] {
 			name: "apply_patch",
 			description:
 				"The `apply_patch` tool can be used to edit files. This is a FREEFORM tool, so do not wrap the patch in JSON.",
-			format: { type: "grammar", syntax: "lark", definition: loadApplyPatchGrammar() }
+			format: { type: "grammar", syntax: "lark", definition: grammarCache.value }
 		},
 		...AUX_TOOL_DEFS
 	]
@@ -167,34 +163,6 @@ function runWriteStdin(args: Record<string, unknown>, tasks: BackgroundTaskRegis
 	}
 }
 
-function runViewImage(args: Record<string, unknown>, env: HarnessToolEnvironment): CodexToolExecResult {
-	const filePath = typeof args.path === "string" ? resolve(env.rootDir, args.path) : ""
-	return { output: `Attached image metadata for ${filePath}`, isError: false }
-}
-
-async function dispatchCodexTool(
-	call: { name: string; rawInput: string },
-	env: HarnessToolEnvironment,
-	tasks: BackgroundTaskRegistry
-): Promise<CodexToolExecResult> {
-	if (call.name === "apply_patch") {
-		return { output: await executeApplyPatch(call.rawInput, env), isError: false }
-	}
-	const args = parseJsonRecord(call.rawInput) ?? {}
-	if (call.name === "exec_command") {
-		return runExecCommand(args, env, tasks)
-	}
-	if (call.name === "write_stdin") {
-		return runWriteStdin(args, tasks)
-	}
-	if (call.name === "update_plan") {
-		return { output: "Plan updated", isError: false }
-	}
-	return call.name === "view_image"
-		? runViewImage(args, env)
-		: { output: `Unsupported Codex tool: ${call.name}`, isError: true }
-}
-
 /**
  * Executes a native Codex tool call against `HarnessToolEnvironment`.
  *
@@ -208,7 +176,24 @@ async function executeCodexTool(
 	tasks: BackgroundTaskRegistry
 ): Promise<CodexToolExecResult> {
 	try {
-		return await dispatchCodexTool(call, env, tasks)
+		if (call.name === "apply_patch") {
+			return { output: await executeApplyPatch(call.rawInput, env), isError: false }
+		}
+		const args = parseJsonRecord(call.rawInput) ?? {}
+		if (call.name === "exec_command") {
+			return await runExecCommand(args, env, tasks)
+		}
+		if (call.name === "write_stdin") {
+			return runWriteStdin(args, tasks)
+		}
+		if (call.name === "update_plan") {
+			return { output: "Plan updated", isError: false }
+		}
+		if (call.name === "view_image") {
+			const filePath = typeof args.path === "string" ? resolve(env.rootDir, args.path) : ""
+			return { output: `Attached image metadata for ${filePath}`, isError: false }
+		}
+		return { output: `Unsupported Codex tool: ${call.name}`, isError: true }
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error)
 		return { output: `Error executing ${call.name}: ${message}`, isError: true }

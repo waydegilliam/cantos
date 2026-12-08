@@ -1,7 +1,6 @@
 import { resolveCodexCredential } from "#/client/auth.ts"
 import {
 	type CodexInputItem,
-	type CodexResponseResult,
 	type CodexStreamCallbacks,
 	type CodexToolCall,
 	streamCodexResponse
@@ -17,7 +16,6 @@ import {
 	type HarnessRunContext,
 	MODEL_DEFAULTS,
 	ModelId,
-	type ModelThinkingLevel,
 	type ResponseStreamEvent,
 	type ResponseUsage
 } from "@cantos/core"
@@ -35,13 +33,6 @@ const MAX_TOOL_ROUNDS = 48
 interface CodexHarnessAdapterOptions {
 	compressBody?: boolean
 	fetchImpl?: typeof fetch
-}
-
-function mapReasoningEffort(level: ModelThinkingLevel | undefined): string | undefined {
-	if (level === undefined || level === "none") {
-		return undefined
-	}
-	return level === "max" ? "xhigh" : level
 }
 
 function createDeltaCollector(
@@ -125,24 +116,17 @@ interface CodexSession {
 	turnState?: string
 }
 
-function recordRoundOutput(state: CodexRunState, session: CodexSession, response: CodexResponseResult): void {
-	session.turnState = response.turnState ?? session.turnState
-	addResponseUsage(state.totalUsage, response.usage)
-	if (response.outputText.length > 0) {
-		session.input.push({
-			type: "message",
-			role: "assistant",
-			content: [{ type: "output_text", text: response.outputText }]
-		})
-	}
-}
-
 async function* runOneCodexRound(
 	state: CodexRunState,
 	session: CodexSession
 ): AsyncGenerator<ResponseStreamEvent, boolean> {
 	const queuedEvents: ResponseStreamEvent[] = []
 	const collector = createDeltaCollector(queuedEvents, state.provider)
+	const { thinking } = state.run
+	let reasoningEffort: string | undefined = thinking === "max" ? "xhigh" : thinking
+	if (thinking === "none") {
+		reasoningEffort = undefined
+	}
 	const response = await streamCodexResponse({
 		auth: session.auth,
 		compressBody: state.compressBody,
@@ -152,14 +136,22 @@ async function* runOneCodexRound(
 		instructions: session.instructions,
 		input: session.input,
 		tools: session.tools,
-		reasoningEffort: mapReasoningEffort(state.run.thinking),
+		reasoningEffort,
 		signal: state.run.abortSignal,
 		fetchImpl: state.fetchImpl,
 		callbacks: collector.callbacks
 	})
 	collector.finalize(response)
 	yield* queuedEvents
-	recordRoundOutput(state, session, response)
+	session.turnState = response.turnState ?? session.turnState
+	addResponseUsage(state.totalUsage, response.usage)
+	if (response.outputText.length > 0) {
+		session.input.push({
+			type: "message",
+			role: "assistant",
+			content: [{ type: "output_text", text: response.outputText }]
+		})
+	}
 	for (const call of response.toolCalls) {
 		yield* runSingleCodexToolCall(call, {
 			run: state.run,

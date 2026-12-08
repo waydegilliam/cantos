@@ -40,16 +40,6 @@ interface CodexAccumulatorState {
 	callbacks?: CodexStreamCallbacks
 }
 
-function handleMetadataEvent(state: CodexAccumulatorState, headers: Record<string, string> | undefined): void {
-	if (headers === undefined) {
-		return
-	}
-	const turnState = new Headers(headers).get(TURN_STATE_HEADER)
-	if (turnState !== null) {
-		state.turnState = turnState
-	}
-}
-
 function handleOutputItemDone(state: CodexAccumulatorState, item: z.infer<typeof OutputItemSchema> | undefined): void {
 	if (item === undefined) {
 		return
@@ -63,42 +53,30 @@ function handleOutputItemDone(state: CodexAccumulatorState, item: z.infer<typeof
 	}
 }
 
-function handleCompletedEvent(state: CodexAccumulatorState, event: ParsedCodexEvent): boolean {
-	const respUsage = event.response?.usage
-	if (respUsage !== undefined) {
-		state.usage.input_tokens = respUsage.input_tokens
-		state.usage.output_tokens = respUsage.output_tokens
-		state.usage.cached_tokens = respUsage.input_tokens_details?.cached_tokens
-	}
-	return true
-}
-
-function applyDeltaEvent(state: CodexAccumulatorState, event: ParsedCodexEvent): boolean {
+function applyCodexEvent(state: CodexAccumulatorState, event: ParsedCodexEvent): boolean {
 	if (event.type === "response.output_text.delta" && event.delta !== undefined) {
 		state.outputText += event.delta
 		state.callbacks?.onTextDelta?.(event.delta)
-		return true
+		return false
 	}
 	if (event.type === "response.reasoning_summary_text.delta" && event.delta !== undefined) {
 		state.reasoningText += event.delta
 		state.callbacks?.onReasoningDelta?.(event.delta)
-		return true
-	}
-	return false
-}
-
-function applyCodexEvent(state: CodexAccumulatorState, event: ParsedCodexEvent): boolean {
-	if (applyDeltaEvent(state, event)) {
 		return false
 	}
-	const { type } = event
-	if (type === "response.metadata") {
-		handleMetadataEvent(state, event.headers)
-	} else if (type === "response.output_item.done") {
+	if (event.type === "response.metadata" && event.headers !== undefined) {
+		state.turnState = new Headers(event.headers).get(TURN_STATE_HEADER) ?? state.turnState
+	} else if (event.type === "response.output_item.done") {
 		handleOutputItemDone(state, event.item)
-	} else if (type === "response.completed") {
-		return handleCompletedEvent(state, event)
-	} else if (type === "error" || type === "response.failed") {
+	} else if (event.type === "response.completed") {
+		const respUsage = event.response?.usage
+		if (respUsage !== undefined) {
+			state.usage.input_tokens = respUsage.input_tokens
+			state.usage.output_tokens = respUsage.output_tokens
+			state.usage.cached_tokens = respUsage.input_tokens_details?.cached_tokens
+		}
+		return true
+	} else if (event.type === "error" || event.type === "response.failed") {
 		throw new Error(`Codex Responses stream error: ${JSON.stringify(event.error ?? event)}`)
 	}
 	return false

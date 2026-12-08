@@ -121,19 +121,6 @@ function buildResponsesPayload(options: SendCodexResponseOptions): Record<string
 	}
 }
 
-async function consumeCodexSse(
-	body: ReadableStream<Uint8Array<ArrayBuffer>>,
-	opts: { headerTurnState?: string; signal?: AbortSignal; callbacks?: CodexStreamCallbacks }
-): Promise<CodexResponseResult> {
-	const acc = createEventAccumulator(opts.callbacks)
-	for await (const sse of parseSseStream(body, opts.signal)) {
-		if (sse.data === "[DONE]" || acc.handleRawJson(sse.data)) {
-			break
-		}
-	}
-	return acc.result(opts.headerTurnState)
-}
-
 /**
  * Sends a Codex Responses API request over HTTPS SSE.
  *
@@ -161,11 +148,13 @@ async function streamCodexResponse(options: SendCodexResponseOptions): Promise<C
 	if (response.body === null) {
 		throw new Error("Codex Responses HTTP reply had no stream body")
 	}
-	return consumeCodexSse(response.body, {
-		headerTurnState: response.headers.get(TURN_STATE_HEADER) ?? undefined,
-		signal: options.signal,
-		callbacks: options.callbacks
-	})
+	const acc = createEventAccumulator(options.callbacks)
+	for await (const sse of parseSseStream(response.body, options.signal)) {
+		if (sse.data === "[DONE]" || acc.handleRawJson(sse.data)) {
+			break
+		}
+	}
+	return acc.result(response.headers.get(TURN_STATE_HEADER) ?? undefined)
 }
 
 export { CODEX_CLI_VERSION, streamCodexResponse }

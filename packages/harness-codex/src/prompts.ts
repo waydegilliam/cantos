@@ -4,16 +4,6 @@ import { join } from "node:path"
 const PROMPTS_DIR = join(import.meta.dirname, "../prompts")
 const promptCache = new Map<string, string>()
 
-function loadPromptFile(fileName: string): string {
-	const cached = promptCache.get(fileName)
-	if (cached !== undefined) {
-		return cached
-	}
-	const content = readFileSync(join(PROMPTS_DIR, fileName), "utf8")
-	promptCache.set(fileName, content)
-	return content
-}
-
 const MODEL_PROMPT_FILES: Record<string, string> = {
 	"gpt-6.2-sol": "sol-6.2.md",
 	"gpt-6.2-astra": "sol-6.2.md",
@@ -31,7 +21,14 @@ const MODEL_PROMPT_FILES: Record<string, string> = {
  * `codex-unknown-model.md` so unrecognized slugs still get valid instructions.
  */
 function loadCodexInstructions(model: string): string {
-	return loadPromptFile(MODEL_PROMPT_FILES[model.toLowerCase()] ?? "codex-unknown-model.md")
+	const fileName = MODEL_PROMPT_FILES[model.toLowerCase()] ?? "codex-unknown-model.md"
+	const cached = promptCache.get(fileName)
+	if (cached !== undefined) {
+		return cached
+	}
+	const content = readFileSync(join(PROMPTS_DIR, fileName), "utf8")
+	promptCache.set(fileName, content)
+	return content
 }
 
 export { loadCodexInstructions }
