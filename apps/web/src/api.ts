@@ -34,12 +34,15 @@ const DeletedEnvelope = z.object({ deleted: z.boolean() })
 const StatusEnvelope = z.object({ status: z.string() })
 const FRAME_SEPARATOR = /\r?\n\r?\n/u
 
-async function jsonRequest<TValue>(url: string, schema: z.ZodType<TValue>, init?: RequestInit): Promise<TValue> {
-	const headers = new Headers(init?.headers)
-	if (!headers.has("content-type")) {
-		headers.set("content-type", "application/json")
-	}
-	const response = await fetch(url, { ...init, headers })
+async function jsonRequest<TValue>(
+	url: string,
+	schema: z.ZodType<TValue>,
+	init?: { method?: string; body?: string }
+): Promise<TValue> {
+	const response = await fetch(url, {
+		...init,
+		headers: { "content-type": "application/json" }
+	})
 	if (!response.ok) {
 		const text = await response.text().catch(() => response.statusText)
 		throw new Error(text || `HTTP ${response.status}`)
@@ -52,16 +55,11 @@ async function listAccounts(): Promise<ProviderAccount[]> {
 	return accounts
 }
 
-async function connectApiKeyAccount(input: {
-	provider: Provider
-	label: string
-	apiKey: string
-}): Promise<ProviderAccount> {
-	const data = await jsonRequest("/api/accounts/api-key", AccountEnvelope, {
+async function connectApiKeyAccount(input: { provider: Provider; label: string; apiKey: string }): Promise<void> {
+	await jsonRequest("/api/accounts/api-key", AccountEnvelope, {
 		method: "POST",
 		body: JSON.stringify(input)
 	})
-	return data.account
 }
 
 function startOauthAccount(input: { provider: Provider; label?: string }): Promise<OauthStartResult> {
@@ -71,12 +69,11 @@ function startOauthAccount(input: { provider: Provider; label?: string }): Promi
 	})
 }
 
-async function completeClaudeOauth(input: { flowId: string; code: string; label?: string }): Promise<ProviderAccount> {
-	const data = await jsonRequest("/api/accounts/oauth/complete", AccountEnvelope, {
+async function completeClaudeOauth(input: { flowId: string; code: string; label?: string }): Promise<void> {
+	await jsonRequest("/api/accounts/oauth/complete", AccountEnvelope, {
 		method: "POST",
 		body: JSON.stringify(input)
 	})
-	return data.account
 }
 
 function pollOauthStatus(flowId: string): Promise<OauthStatusResult> {
@@ -92,14 +89,10 @@ async function listConversations(): Promise<Conversation[]> {
 	return data
 }
 
-function createConversation(input?: {
-	title?: string
-	default_account_id?: string
-	default_model?: ModelId
-}): Promise<Conversation> {
+function createConversation(input: { default_account_id?: string; default_model?: ModelId }): Promise<Conversation> {
 	return jsonRequest("/v1/conversations", Conversation, {
 		method: "POST",
-		body: JSON.stringify(input ?? {})
+		body: JSON.stringify(input)
 	})
 }
 
@@ -128,7 +121,7 @@ function emitSseBlock(block: string, onEvent: (event: ResponseStreamEvent) => vo
 async function streamConversationResponse(
 	input: { conversation: string; input: string; account_id: string; model?: ModelId },
 	onEvent: (event: ResponseStreamEvent) => void,
-	signal?: AbortSignal
+	signal: AbortSignal
 ): Promise<void> {
 	const response = await fetch("/v1/responses", {
 		method: "POST",
