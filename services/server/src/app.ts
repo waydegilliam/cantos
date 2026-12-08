@@ -10,7 +10,6 @@ interface ServerAppDeps {
 	store: CantosStore
 	adapters: Readonly<Record<Provider, HarnessAdapter>>
 	getVirtualEnv: (conversationId: string) => HarnessToolEnvironment
-	fetchImpl?: typeof fetch
 }
 
 /** Creates the singleplayer Cantos HTTP + SSE Hono application. */
@@ -18,7 +17,7 @@ function createServerApp(deps: ServerAppDeps): Hono {
 	const app = new Hono()
 
 	app.get("/health", (ctx) => ctx.json({ ok: true }))
-	app.route("/api/accounts", createAccountsRoutes(deps.store, deps.fetchImpl))
+	app.route("/api/accounts", createAccountsRoutes(deps.store))
 	app.route("/v1/conversations", createConversationsRoutes(deps.store))
 	app.route(
 		"/v1/responses",
@@ -33,4 +32,3 @@ function createServerApp(deps: ServerAppDeps): Hono {
 }
 
 export { createServerApp }
-export type { ServerAppDeps }

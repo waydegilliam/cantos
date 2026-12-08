@@ -43,7 +43,6 @@ interface PendingCodexFlow {
 	status: "pending" | "completed" | "failed"
 	account?: ProviderAccount
 	error?: string
-	cancel: () => Promise<void>
 }
 
 type PendingOauthFlow = PendingClaudeFlow | PendingCodexFlow
@@ -51,7 +50,6 @@ type PendingOauthFlow = PendingClaudeFlow | PendingCodexFlow
 interface AccountsContext {
 	store: CantosStore
 	flows: Map<string, PendingOauthFlow>
-	fetchImpl: typeof fetch
 }
 
 async function handleConnectApiKey(ctx: Context, store: CantosStore): Promise<Response> {
@@ -73,13 +71,12 @@ async function startCodexFlow(
 	label: string,
 	deps: AccountsContext
 ): Promise<{ flowId: string; provider: "codex"; mode: "loopback"; authorizeUrl: string }> {
-	const started = await startChatGptLogin({ fetchImpl: deps.fetchImpl })
+	const started = await startChatGptLogin()
 	const flow: PendingCodexFlow = {
 		provider: "codex",
 		mode: "loopback",
 		label,
-		status: "pending",
-		cancel: started.cancel
+		status: "pending"
 	}
 	deps.flows.set(flowId, flow)
 
@@ -143,8 +140,7 @@ async function handleCompleteOauth(ctx: Context, deps: AccountsContext): Promise
 		const tokens = await completeClaudeSubscriptionLogin({
 			code: parsed.data.code,
 			verifier: flow.verifier,
-			state: flow.state,
-			fetchImpl: deps.fetchImpl
+			state: flow.state
 		})
 		const account = await deps.store.createAccount({
 			provider: "claude",
@@ -169,9 +165,9 @@ async function handleCompleteOauth(ctx: Context, deps: AccountsContext): Promise
 }
 
 /** Registers /api/accounts routes for multi-account Claude & Codex OAuth + API-key management. */
-function createAccountsRoutes(store: CantosStore, fetchImpl: typeof fetch = fetch): Hono {
+function createAccountsRoutes(store: CantosStore): Hono {
 	const router = new Hono()
-	const deps: AccountsContext = { store, flows: new Map(), fetchImpl }
+	const deps: AccountsContext = { store, flows: new Map() }
 
 	router.get("/", async (ctx) => ctx.json({ accounts: await store.listAccounts() }))
 	router.post("/api-key", (ctx) => handleConnectApiKey(ctx, store))
