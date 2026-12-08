@@ -11,7 +11,9 @@ import { executeCodexTool, getNativeCodexTools } from "#/tools/registry.ts"
 import { randomUUID } from "node:crypto"
 
 import {
+	type ConversationItemMessage,
 	type ConversationItemProvider,
+	type ConversationItemReasoning,
 	type HarnessAdapter,
 	type HarnessRunContext,
 	MODEL_DEFAULTS,
@@ -23,9 +25,7 @@ import {
 	addResponseUsage,
 	BackgroundTaskRegistry,
 	emitToolCallExecution,
-	formatResponseErrorEvent,
-	makeAssistantMessageItem,
-	makeReasoningItem
+	formatResponseErrorEvent
 } from "@cantos/harness-runtime"
 
 const MAX_TOOL_ROUNDS = 48
@@ -39,41 +39,48 @@ function createDeltaCollector(
 	queuedEvents: ResponseStreamEvent[],
 	provider: ConversationItemProvider
 ): { callbacks: CodexStreamCallbacks; finalize: (texts: { reasoningText: string; outputText: string }) => void } {
-	const ids: { text?: string; reasoning?: string } = {}
+	const items: { text?: ConversationItemMessage; reasoning?: ConversationItemReasoning } = {}
 	return {
 		callbacks: {
 			onReasoningDelta(delta) {
-				if (ids.reasoning === undefined) {
-					ids.reasoning = `item_${randomUUID()}`
-					queuedEvents.push({
-						type: "response.output_item.added",
-						item: makeReasoningItem(ids.reasoning, "", { provider })
-					})
+				if (items.reasoning === undefined) {
+					items.reasoning = {
+						id: `item_${randomUUID()}`,
+						type: "reasoning",
+						summary: "",
+						provider,
+						created_at: Date.now()
+					}
+					queuedEvents.push({ type: "response.output_item.added", item: items.reasoning })
 				}
-				queuedEvents.push({ type: "response.reasoning_summary_text.delta", item_id: ids.reasoning, delta })
+				queuedEvents.push({ type: "response.reasoning_summary_text.delta", item_id: items.reasoning.id, delta })
 			},
 			onTextDelta(delta) {
-				if (ids.text === undefined) {
-					ids.text = `item_${randomUUID()}`
-					queuedEvents.push({
-						type: "response.output_item.added",
-						item: makeAssistantMessageItem(ids.text, "", provider)
-					})
+				if (items.text === undefined) {
+					items.text = {
+						id: `item_${randomUUID()}`,
+						type: "message",
+						role: "assistant",
+						content: [{ type: "output_text", text: "" }],
+						provider,
+						created_at: Date.now()
+					}
+					queuedEvents.push({ type: "response.output_item.added", item: items.text })
 				}
-				queuedEvents.push({ type: "response.output_text.delta", item_id: ids.text, delta })
+				queuedEvents.push({ type: "response.output_text.delta", item_id: items.text.id, delta })
 			}
 		},
 		finalize({ reasoningText, outputText }) {
-			if (ids.reasoning !== undefined) {
+			if (items.reasoning !== undefined) {
 				queuedEvents.push({
 					type: "response.output_item.done",
-					item: makeReasoningItem(ids.reasoning, reasoningText, { provider })
+					item: { ...items.reasoning, summary: reasoningText }
 				})
 			}
-			if (ids.text !== undefined) {
+			if (items.text !== undefined) {
 				queuedEvents.push({
 					type: "response.output_item.done",
-					item: makeAssistantMessageItem(ids.text, outputText, provider)
+					item: { ...items.text, content: [{ type: "output_text", text: outputText }] }
 				})
 			}
 		}
