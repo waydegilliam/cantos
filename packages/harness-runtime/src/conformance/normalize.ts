@@ -1,5 +1,7 @@
 import { gunzipSync, zstdDecompressSync } from "node:zlib"
 
+import { isPlainRecord } from "../responses.ts"
+
 /** Normalized HTTP request captured during an upstream CLI or emulated harness round. */
 interface CapturedHttpRequest {
 	round: number
@@ -27,10 +29,6 @@ const TRANSPORT_NOISE_HEADERS = new Set([
 ])
 
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value)
-}
 
 function decodeBodyBytes(raw: Uint8Array, contentEncoding: string | undefined): string {
 	const enc = contentEncoding?.toLowerCase().trim()
@@ -152,5 +150,5 @@ function normalizeCapturedRequest(req: CapturedHttpRequest, opts: NormalizeReque
 	}
 }
 
-export { decodeJsonRequestBody, isPlainRecord, normalizeCapturedRequest }
-export type { CapturedHttpRequest, NormalizeRequestOptions }
+export { decodeJsonRequestBody, normalizeCapturedRequest }
+export type { CapturedHttpRequest }

@@ -1,10 +1,18 @@
 import { BackgroundTaskRegistry } from "#/background-tasks.ts"
 import { compressGzip, compressZstd, fetchWithRetry, HarnessHttpError, parseRetryAfterMs } from "#/http.ts"
 import { generatePkce, startLoopbackCallbackServer } from "#/oauth.ts"
+import {
+	addResponseUsage,
+	emitToolCallExecution,
+	formatResponseErrorEvent,
+	makeAssistantMessageItem,
+	makeReasoningItem,
+	parseJsonRecord
+} from "#/responses.ts"
 import { parseSseStream, type SseEvent } from "#/sse.ts"
 import { describe, expect, it } from "vitest"
 
-import type { HarnessToolEnvironment } from "@cantos/core"
+import type { HarnessToolEnvironment, ResponseStreamEvent, ResponseUsage } from "@cantos/core"
 
 function streamFromChunks(chunks: readonly string[]): ReadableStream<Uint8Array<ArrayBuffer>> {
 	const encoder = new TextEncoder()
@@ -294,5 +302,68 @@ describe("OAuth PKCE & BackgroundTaskRegistry", () => {
 
 		const finished = await registry.runWithYield(env, "quick")
 		expect(registry.get(finished.taskId)?.status).toBe("completed")
+	})
+})
+
+describe("shared response helpers", () => {
+	it("accumulates usage, parses JSON records, formats errors, and emits tool call lifecycle events", async () => {
+		const usage: ResponseUsage = {}
+		addResponseUsage(usage, { input_tokens: 10, output_tokens: 5, cached_tokens: 2 })
+		addResponseUsage(usage, { input_tokens: 4, output_tokens: 3 })
+		expect(usage).toEqual({ input_tokens: 14, output_tokens: 8, cached_tokens: 2 })
+
+		expect(parseJsonRecord('{"key":1}')).toEqual({ key: 1 })
+		expect(parseJsonRecord("[1,2]")).toBeUndefined()
+		expect(parseJsonRecord("")).toBeUndefined()
+		expect(parseJsonRecord("{bad")).toBeUndefined()
+
+		const provider = { type: "claude" as const, model: "claude-opus-5-5" as const, account_id: "acct_1" }
+		expect(makeAssistantMessageItem("m1", "hi", provider)).toMatchObject({
+			id: "m1",
+			type: "message",
+			role: "assistant",
+			content: [{ type: "output_text", text: "hi" }],
+			provider
+		})
+		expect(makeReasoningItem("r1", "thought", { provider, signature: "sig_1" })).toMatchObject({
+			id: "r1",
+			type: "reasoning",
+			summary: "thought",
+			signature: "sig_1"
+		})
+
+		const events: ResponseStreamEvent[] = []
+		const gen = emitToolCallExecution({ callId: "c1", name: "Bash", arguments: "{}" }, provider, () =>
+			Promise.resolve({ output: "ok", isError: false })
+		)
+		let step = await gen.next()
+		while (step.done !== true) {
+			events.push(step.value)
+			step = await gen.next()
+		}
+		expect(step.value).toEqual({ output: "ok", isError: false })
+		expect(events.map((ev) => ev.type)).toEqual([
+			"response.output_item.added",
+			"response.output_item.done",
+			"response.output_item.added",
+			"response.output_item.done"
+		])
+
+		const ac = new AbortController()
+		const run = { responseId: "resp_1", abortSignal: ac.signal }
+		expect(formatResponseErrorEvent(run, usage, new Error("boom"))).toEqual({
+			type: "response.completed",
+			response_id: "resp_1",
+			status: "failed",
+			usage,
+			error: "boom"
+		})
+		ac.abort()
+		expect(formatResponseErrorEvent(run, usage, new Error("boom"))).toEqual({
+			type: "response.completed",
+			response_id: "resp_1",
+			status: "cancelled",
+			usage
+		})
 	})
 })

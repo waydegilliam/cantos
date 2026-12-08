@@ -192,7 +192,73 @@ function readMiseToolVersion(miseTomlPath: string, toolName: string): string {
 	return version
 }
 
+function extractRawBody(body: RequestInit["body"]): string | Uint8Array | undefined {
+	return typeof body === "string" || body instanceof Uint8Array ? body : undefined
+}
+
+function headersToRecord(raw: RequestInit["headers"]): Record<string, string> {
+	if (raw === undefined) {
+		return {}
+	}
+	if (raw instanceof Headers) {
+		return Object.fromEntries(raw.entries())
+	}
+	if (Array.isArray(raw)) {
+		return Object.fromEntries(raw)
+	}
+	const out: Record<string, string> = {}
+	for (const [key, value] of Object.entries(raw)) {
+		if (value !== undefined) {
+			out[key] = value
+		}
+	}
+	return out
+}
+
+function resolveFetchUrlString(input: Parameters<typeof fetch>[0]): string {
+	if (typeof input === "string") {
+		return input
+	}
+	return input instanceof URL ? input.toString() : input.url
+}
+
+/**
+ * Captures and normalizes an outgoing `fetch(input, init)` call for offline conformance tests.
+ *
+ * Preserves raw URL, case-sensitive headers, and compressed bytes alongside the
+ * normalized `CapturedHttpRequest` so conformance suites can verify both golden
+ * parity and wire-level encoding invariants without duplicating fetch shims.
+ */
+function captureFetchRequest(
+	input: Parameters<typeof fetch>[0],
+	init: RequestInit | undefined,
+	opts: { round: number; cwd?: string }
+): {
+	url: string
+	headers: Record<string, string>
+	rawBody: string | Uint8Array | undefined
+	normalized: CapturedHttpRequest
+} {
+	const urlStr = resolveFetchUrlString(input)
+	const url = new URL(urlStr)
+	const headers = headersToRecord(init?.headers)
+	const rawBody = extractRawBody(init?.body)
+	const body = decodeJsonRequestBody(rawBody, headers["content-encoding"])
+	const normalized = normalizeCapturedRequest(
+		{
+			round: opts.round,
+			method: init?.method ?? "POST",
+			path: `${url.pathname}${url.search}`,
+			headers,
+			body
+		},
+		{ cwd: opts.cwd }
+	)
+	return { url: urlStr, headers, rawBody, normalized }
+}
+
 export {
+	captureFetchRequest,
 	listenLocal,
 	readCliVersion,
 	readMiseToolVersion,

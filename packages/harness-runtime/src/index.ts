@@ -1,10 +1,9 @@
 export { BackgroundTaskRegistry } from "./background-tasks.ts"
 export {
 	assertConformance,
-	decodeJsonRequestBody,
+	captureFetchRequest,
 	diffCapturedRequests,
 	listenLocal,
-	normalizeCapturedRequest,
 	readCliVersion,
 	readMiseToolVersion,
 	recordCapturedRequest,
@@ -15,6 +14,15 @@ export {
 	type CapturedHttpRequest,
 	type GoldenRequestsFixture
 } from "./conformance/index.ts"
-export { compressGzip, compressZstd, fetchWithRetry, type RetryPolicy } from "./http.ts"
+export { compressGzip, compressZstd, fetchWithRetry } from "./http.ts"
 export { generatePkce, startLoopbackCallbackServer } from "./oauth.ts"
+export {
+	addResponseUsage,
+	emitToolCallExecution,
+	formatResponseErrorEvent,
+	isPlainRecord,
+	makeAssistantMessageItem,
+	makeReasoningItem,
+	parseJsonRecord
+} from "./responses.ts"
 export { parseSseStream } from "./sse.ts"

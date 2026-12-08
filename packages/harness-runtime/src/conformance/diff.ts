@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util"
 
-import { type CapturedHttpRequest, isPlainRecord } from "./normalize.ts"
+import { isPlainRecord } from "../responses.ts"
+import type { CapturedHttpRequest } from "./normalize.ts"
 
 /** A single structural divergence between an upstream golden request and an emulated request. */
 interface ConformanceDiff {
@@ -255,4 +256,3 @@ function assertConformance(
 }
 
 export { assertConformance, diffCapturedRequests }
-export type { ConformanceDiff }

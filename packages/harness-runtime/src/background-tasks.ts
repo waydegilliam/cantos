@@ -96,7 +96,6 @@ class BackgroundTaskRegistry {
 			}
 		}
 
-		void execPromise
 		return { completed: false, taskId: info.id }
 	}
 
@@ -107,4 +106,3 @@ class BackgroundTaskRegistry {
 }
 
 export { BackgroundTaskRegistry }
-export type { BackgroundTaskInfo, StartCommandResult }

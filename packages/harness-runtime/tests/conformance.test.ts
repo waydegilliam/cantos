@@ -1,6 +1,7 @@
 import {
 	assertConformance,
 	type CapturedHttpRequest,
+	captureFetchRequest,
 	decodeJsonRequestBody,
 	diffCapturedRequests,
 	listenLocal,
@@ -181,6 +182,29 @@ describe("conformance normalization and diffing", () => {
 
 		const diffs = diffCapturedRequests([up], [em])
 		expect([...diffs.keys()].toSorted()).toEqual(["param:input", "param:system"])
+	})
+
+	it("captures and normalizes outgoing fetch requests while preserving raw headers and compressed body", () => {
+		const gz = compressGzip('{"cwd":"/workspace/app"}')
+		const captured = captureFetchRequest(
+			"https://api.example.test/v1/messages?beta=true",
+			{
+				method: "POST",
+				headers: { "X-Api-Key": "secret", "content-encoding": "gzip", "Custom-Header": "val" },
+				body: gz
+			},
+			{ round: 1, cwd: "/workspace" }
+		)
+		expect(captured.url).toBe("https://api.example.test/v1/messages?beta=true")
+		expect(captured.headers["Custom-Header"]).toBe("val")
+		expect(captured.rawBody).toBe(gz)
+		expect(captured.normalized).toEqual({
+			round: 1,
+			method: "POST",
+			path: "/v1/messages?beta=true",
+			headers: { "content-encoding": "gzip", "custom-header": "val", "x-api-key": "<api-key>" },
+			body: { cwd: "<cwd>/app" }
+		})
 	})
 
 	it("responds 500 instead of hanging when a listenLocal capture handler throws", async () => {

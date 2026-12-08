@@ -143,13 +143,13 @@ async function fetchWithRetry(options: FetchWithRetryOptions): Promise<Response>
 }
 
 /**
- * Compresses a UTF-8 request body with gzip at the specified level.
+ * Compresses a UTF-8 request body with gzip at level 2.
  *
  * Large multi-turn payloads can exceed upstream size limits or stall on slow
  * links; level 2 balances compression ratio with low CPU overhead.
  */
-function compressGzip(input: string | Uint8Array, level = 2): Uint8Array<ArrayBuffer> {
-	return gzipSync(input, { level })
+function compressGzip(input: string | Uint8Array): Uint8Array<ArrayBuffer> {
+	return gzipSync(input, { level: 2 })
 }
 
 /**
@@ -163,4 +163,3 @@ function compressZstd(input: string | Uint8Array): Uint8Array<ArrayBuffer> {
 }
 
 export { compressGzip, compressZstd, fetchWithRetry, HarnessHttpError, parseRetryAfterMs }
-export type { FetchWithRetryOptions, RetryPolicy }
