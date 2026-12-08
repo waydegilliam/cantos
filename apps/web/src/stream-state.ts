@@ -1,7 +1,7 @@
 import type { ConversationItem, ResponseStreamEvent } from "@cantos/core"
 
 /** Applies a Responses-API SSE event immutably to a flat ConversationItem list. */
-function applyStreamEvent(items: readonly ConversationItem[], event: ResponseStreamEvent): ConversationItem[] {
+function applyStreamEvent(items: ConversationItem[], event: ResponseStreamEvent): ConversationItem[] {
 	if (event.type === "response.output_item.added") {
 		return [...items, event.item]
 	}
@@ -26,7 +26,7 @@ function applyStreamEvent(items: readonly ConversationItem[], event: ResponseStr
 		const exists = items.some((item) => item.id === event.item.id)
 		return exists ? items.map((item) => (item.id === event.item.id ? event.item : item)) : [...items, event.item]
 	}
-	return [...items]
+	return items
 }
 
 export { applyStreamEvent }

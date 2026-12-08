@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 
 import type { Provider, ProviderAccount, ProviderAuthType } from "@cantos/core"
 
@@ -19,40 +19,14 @@ interface AccountsModalProps {
 	onChanged: () => Promise<void>
 }
 
-interface PollOptions {
-	flowId: string
-	remaining: number
-	onComplete: () => Promise<void>
-	onError: (message: string) => void
-}
-
-function delay(ms: number): Promise<void> {
-	return new Promise((resolve) => {
-		setTimeout(resolve, ms)
-	})
-}
+const POLL_INTERVAL_MS = 1500
+const MAX_POLL_ATTEMPTS = 120
 
 function openAuthUrl(url: string) {
 	if (isNativeShell()) {
 		void openExternal(url)
 	} else {
 		window.open(url, "_blank", "noopener,noreferrer")
-	}
-}
-
-async function pollUntilSettled(opts: PollOptions): Promise<void> {
-	if (opts.remaining <= 0) {
-		opts.onError("OAuth login timed out")
-		return
-	}
-	await delay(1500)
-	const status = await pollOauthStatus(opts.flowId)
-	if (status.status === "completed") {
-		await opts.onComplete()
-	} else if (status.status === "failed") {
-		opts.onError(status.error ?? "OAuth login failed")
-	} else {
-		await pollUntilSettled({ ...opts, remaining: opts.remaining - 1 })
 	}
 }
 
@@ -83,7 +57,58 @@ function useTaskRunner(onError: (message?: string) => void) {
 	return { busy, runTask }
 }
 
-interface ConnectHandlerOpts {
+function useLoopbackPoll(opts: {
+	oauthFlow: OauthStartResult | undefined
+	resetFlow: () => void
+	setOauthFlow: (flow: OauthStartResult | undefined) => void
+	onChanged: () => Promise<void>
+	onError: (message?: string) => void
+}) {
+	const { oauthFlow, resetFlow, setOauthFlow, onChanged, onError } = opts
+	useEffect(() => {
+		if (oauthFlow?.mode !== "loopback") {
+			return () => undefined
+		}
+		let cancelled = false
+		let remaining = MAX_POLL_ATTEMPTS
+		const fail = (message: string) => {
+			clearInterval(interval)
+			onError(message)
+			setOauthFlow(undefined)
+		}
+		const interval = setInterval(() => {
+			remaining -= 1
+			if (remaining <= 0) {
+				fail("OAuth login timed out")
+				return
+			}
+			void pollOauthStatus(oauthFlow.flowId)
+				.then(async (status) => {
+					if (cancelled) {
+						return
+					}
+					if (status.status === "completed") {
+						clearInterval(interval)
+						resetFlow()
+						await onChanged()
+					} else if (status.status === "failed") {
+						fail(status.error ?? "OAuth login failed")
+					}
+				})
+				.catch((error: unknown) => {
+					if (!cancelled) {
+						fail(error instanceof Error ? error.message : String(error))
+					}
+				})
+		}, POLL_INTERVAL_MS)
+		return () => {
+			cancelled = true
+			clearInterval(interval)
+		}
+	}, [oauthFlow, onChanged, onError, resetFlow, setOauthFlow])
+}
+
+function useConnectActions(opts: {
 	provider: Provider
 	label: string
 	apiKey: string
@@ -94,12 +119,9 @@ interface ConnectHandlerOpts {
 	setOauthFlow: (flow: OauthStartResult | undefined) => void
 	resetFlow: () => void
 	onChanged: () => Promise<void>
-	onError: (message?: string) => void
 	runTask: (task: () => Promise<void>) => Promise<void>
-}
-
-function buildSaveApiKeyHandler(opts: ConnectHandlerOpts) {
-	return () => {
+}) {
+	const handleSaveApiKey = () => {
 		void opts.runTask(async () => {
 			await connectApiKeyAccount({
 				provider: opts.provider,
@@ -111,28 +133,11 @@ function buildSaveApiKeyHandler(opts: ConnectHandlerOpts) {
 			await opts.onChanged()
 		})
 	}
-}
-
-function buildConnectHandlers(opts: ConnectHandlerOpts) {
 	const handleStartOauth = () => {
 		void opts.runTask(async () => {
 			const started = await startOauthAccount({ provider: opts.provider, label: opts.label.trim() || undefined })
 			opts.setOauthFlow(started)
 			openAuthUrl(started.authorizeUrl)
-			if (started.mode === "loopback") {
-				void pollUntilSettled({
-					flowId: started.flowId,
-					remaining: 120,
-					onComplete: async () => {
-						opts.resetFlow()
-						await opts.onChanged()
-					},
-					onError: (message) => {
-						opts.onError(message)
-						opts.setOauthFlow(undefined)
-					}
-				})
-			}
 		})
 	}
 	const handleCompleteClaudeCode = () => {
@@ -146,7 +151,7 @@ function buildConnectHandlers(opts: ConnectHandlerOpts) {
 			await opts.onChanged()
 		})
 	}
-	return { handleSaveApiKey: buildSaveApiKeyHandler(opts), handleStartOauth, handleCompleteClaudeCode }
+	return { handleSaveApiKey, handleStartOauth, handleCompleteClaudeCode }
 }
 
 function useConnectForm(onChanged: () => Promise<void>, onError: (message?: string) => void) {
@@ -157,33 +162,26 @@ function useConnectForm(onChanged: () => Promise<void>, onError: (message?: stri
 	const [oauthFlow, setOauthFlow] = useState<OauthStartResult | undefined>(undefined)
 	const [oauthCode, setOauthCode] = useState("")
 	const { busy, runTask } = useTaskRunner(onError)
-	const resetFlow = () => {
+
+	const resetFlow = useCallback(() => {
 		setOauthFlow(undefined)
 		setOauthCode("")
 		setLabel("")
-	}
-	const handlers = buildConnectHandlers({
-		provider,
-		label,
-		apiKey,
-		oauthFlow,
-		oauthCode,
+	}, [])
+	useLoopbackPoll({ oauthFlow, resetFlow, setOauthFlow, onChanged, onError })
+
+	const fields = { provider, authType, label, apiKey, oauthFlow, oauthCode, busy }
+	const actions = useConnectActions({
+		...fields,
 		setLabel,
 		setApiKey,
 		setOauthFlow,
 		resetFlow,
 		onChanged,
-		onError,
 		runTask
 	})
 	return {
-		provider,
-		authType,
-		label,
-		apiKey,
-		oauthFlow,
-		oauthCode,
-		busy,
+		...fields,
 		setLabel,
 		handleChangeApiKey: setApiKey,
 		handleChangeOauthCode: setOauthCode,
@@ -195,7 +193,7 @@ function useConnectForm(onChanged: () => Promise<void>, onError: (message?: stri
 			setAuthType(next)
 			setOauthFlow(undefined)
 		},
-		...handlers
+		...actions
 	}
 }
 
