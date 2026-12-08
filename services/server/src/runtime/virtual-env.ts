@@ -1,5 +1,5 @@
 import { Bash, InMemoryFs } from "just-bash"
-import path from "node:path"
+import { posix } from "node:path"
 
 import type { HarnessToolEnvironment, HarnessToolExecResult } from "@cantos/core"
 
@@ -14,7 +14,7 @@ function truncateOutput(text: string): string {
 }
 
 function normalizeVirtualPath(rootDir: string, target: string): string {
-	return target.startsWith("/") ? path.posix.normalize(target) : path.posix.resolve(rootDir, target)
+	return posix.resolve(rootDir, target)
 }
 
 /** Tier 1 isolated virtual filesystem and shell backed by just-bash with zero host access. */
@@ -25,10 +25,12 @@ class JustBashVirtualEnvironment implements HarnessToolEnvironment {
 
 	constructor(initialFiles: Record<string, string> = {}, rootDir = DEFAULT_ROOT) {
 		this.rootDir = rootDir
-		const seeded: Record<string, string> = {}
-		for (const [filePath, content] of Object.entries(initialFiles)) {
-			seeded[normalizeVirtualPath(rootDir, filePath)] = content
-		}
+		const seeded = Object.fromEntries(
+			Object.entries(initialFiles).map(([filePath, content]) => [
+				normalizeVirtualPath(rootDir, filePath),
+				content
+			])
+		)
 
 		this.fs = new InMemoryFs(seeded)
 		this.bash = new Bash({
@@ -59,7 +61,7 @@ class JustBashVirtualEnvironment implements HarnessToolEnvironment {
 
 	async writeFile(filePath: string, content: string): Promise<void> {
 		const normalized = normalizeVirtualPath(this.rootDir, filePath)
-		const dir = path.posix.dirname(normalized)
+		const dir = posix.dirname(normalized)
 		if (dir !== "/") {
 			await this.fs.mkdir(dir, { recursive: true })
 		}

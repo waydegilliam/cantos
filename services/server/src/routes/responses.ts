@@ -125,11 +125,13 @@ async function resolveResponseTargets(
 	store: CantosStore,
 	req: ResponseCreateRequest
 ): Promise<{ ok: true; conversation: ConversationDetail; account: AccountRecord } | { ok: false; error: string }> {
-	const conversation = await store.getConversation(req.conversation)
+	const [conversation, account] = await Promise.all([
+		store.getConversation(req.conversation),
+		store.getAccount(req.account_id)
+	])
 	if (conversation === undefined) {
 		return { ok: false, error: "Conversation not found" }
 	}
-	const account = await store.getAccount(req.account_id)
 	if (account === undefined) {
 		return { ok: false, error: "Account not found" }
 	}
@@ -172,12 +174,13 @@ function createResponsesRoutes(deps: ResponsesRouteDeps): Hono {
 
 	router.post("/", (ctx) => handleCreateResponse(ctx, deps, activeRuns))
 	router.post("/:id/cancel", (ctx) => {
-		const controller = activeRuns.get(ctx.req.param("id"))
+		const id = ctx.req.param("id")
+		const controller = activeRuns.get(id)
 		if (controller === undefined) {
 			return ctx.json({ error: "Response is not active" }, 404)
 		}
 		controller.abort(new Error("Cancelled by user"))
-		return ctx.json({ id: ctx.req.param("id"), status: "cancelled" })
+		return ctx.json({ id, status: "cancelled" })
 	})
 	return router
 }

@@ -68,7 +68,7 @@ class MemoryStore implements CantosStore {
 
 	listConversations(): Promise<Conversation[]> {
 		const list = [...this.#conversations.values()].toSorted((left, right) => right.updated_at - left.updated_at)
-		return Promise.resolve(list.map((conv) => structuredClone(conv)))
+		return Promise.resolve(structuredClone(list))
 	}
 
 	getConversation(id: string): Promise<ConversationDetail | undefined> {
@@ -119,9 +119,7 @@ class MemoryStore implements CantosStore {
 		if (list === undefined) {
 			return Promise.reject(new Error(`Conversation not found: ${conversationId}`))
 		}
-		for (const item of items) {
-			list.push(structuredClone(item))
-		}
+		list.push(...structuredClone(items))
 		const conv = this.#conversations.get(conversationId)
 		if (conv !== undefined) {
 			conv.updated_at = Date.now()

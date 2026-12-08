@@ -44,13 +44,12 @@ async function shutdown(): Promise<void> {
 		return
 	}
 	shuttingDown = true
-	await engine.close()
 	server.close()
+	await engine.close()
 }
 
-process.on("SIGINT", () => {
-	void shutdown()
-})
-process.on("SIGTERM", () => {
-	void shutdown()
-})
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+	process.once(signal, () => {
+		void shutdown()
+	})
+}

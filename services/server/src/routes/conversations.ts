@@ -67,10 +67,9 @@ function createConversationsRoutes(store: CantosStore): Hono {
 	})
 	router.patch("/:id", (ctx) => handleUpdateConversation(ctx, store))
 	router.delete("/:id", async (ctx) => {
-		const deleted = await store.deleteConversation(ctx.req.param("id"))
-		return deleted
-			? ctx.json({ id: ctx.req.param("id"), deleted: true })
-			: ctx.json({ error: "Conversation not found" }, 404)
+		const id = ctx.req.param("id")
+		const deleted = await store.deleteConversation(id)
+		return deleted ? ctx.json({ id, deleted: true }) : ctx.json({ error: "Conversation not found" }, 404)
 	})
 	router.post("/:id/items", (ctx) => handleAppendItems(ctx, store))
 	return router
