@@ -91,10 +91,9 @@ async function exchangeOauthToken(
  * browser redirect cannot race listener startup, and verifies `state` on
  * callback before exchanging the code for tokens.
  */
-async function startChatGptLogin(opts: { fetchImpl?: typeof fetch } = {}): Promise<{
+async function startChatGptLogin(): Promise<{
 	authorizeUrl: string
 	complete: (timeoutMs?: number) => Promise<CodexOauthTokenResult>
-	cancel: () => Promise<void>
 }> {
 	const pkce = generatePkce()
 	const server = await startLoopbackCallbackServer(CALLBACK_PATH, CALLBACK_PORTS)
@@ -111,10 +110,8 @@ async function startChatGptLogin(opts: { fetchImpl?: typeof fetch } = {}): Promi
 		codex_cli_simplified_flow: "true"
 	}).toString()
 
-	const doFetch = opts.fetchImpl ?? fetch
 	return {
 		authorizeUrl: url.toString(),
-		cancel: () => server.close(),
 		async complete(timeoutMs = 300_000) {
 			const callback = await server.waitForCallback(timeoutMs)
 			if (callback.state !== pkce.state) {
@@ -128,7 +125,7 @@ async function startChatGptLogin(opts: { fetchImpl?: typeof fetch } = {}): Promi
 					client_id: OAUTH_CLIENT_ID,
 					code_verifier: pkce.verifier
 				}),
-				doFetch
+				fetch
 			)
 		}
 	}
@@ -179,7 +176,7 @@ async function resolveOauthCredential(
  */
 function resolveCodexCredential(
 	credential: ProviderAccountCredential,
-	fetchImpl: typeof fetch = fetch
+	fetchImpl: typeof fetch
 ): Promise<ResolvedCodexAuth> {
 	if (credential.type === "api_key") {
 		const baseUrl = (credential.baseUrl ?? OPENAI_API_BASE_URL).replace(/\/$/u, "")

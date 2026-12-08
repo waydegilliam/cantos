@@ -1,7 +1,20 @@
 import type { CodexInputItem, CodexToolCall } from "#/client/responses.ts"
-import { captureCodexContext, computeCodexContextDelta } from "#/context.ts"
 
-import type { ConversationItem, ConversationItemProvider, ResponseUsage } from "@cantos/core"
+import type { ConversationItem } from "@cantos/core"
+
+function renderEnvironmentContext(cwd: string): string {
+	const currentDate = new Date().toISOString().slice(0, 10)
+	const timezone = new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
+	const shell = process.env.SHELL ?? "/bin/sh"
+	return [
+		"<environment_context>",
+		`  <cwd>${cwd}</cwd>`,
+		`  <shell>${shell}</shell>`,
+		`  <current_date>${currentDate}</current_date>`,
+		`  <timezone>${timezone}</timezone>`,
+		"</environment_context>"
+	].join("\n")
+}
 
 function resolveMessageRole(role: string): "user" | "assistant" | "developer" {
 	if (role === "assistant" || role === "developer") {
@@ -48,17 +61,15 @@ function appendHistoryItem(items: CodexInputItem[], item: ConversationItem, cust
 /**
  * Converts unified `ConversationItem[]` history into Codex Responses `input` items.
  *
- * Prepends the initial `<environment_context>` (and `AGENTS.md`) message, maps
- * `is_custom` calls to `custom_tool_call` / `custom_tool_call_output` pairs,
- * and filters out provider-specific reasoning items so cross-provider turns
- * (e.g. from Claude) replay cleanly against the Codex Responses API.
+ * Prepends the initial `<environment_context>` message, maps `is_custom` calls
+ * to `custom_tool_call` / `custom_tool_call_output` pairs, and filters out
+ * provider-specific reasoning items so cross-provider turns (e.g. from Claude)
+ * replay cleanly against the Codex Responses API.
  */
-function historyToCodexInput(history: readonly ConversationItem[], cwd: string, agentsMd?: string): CodexInputItem[] {
-	const items: CodexInputItem[] = []
-	const contextText = computeCodexContextDelta(undefined, captureCodexContext(cwd, agentsMd))
-	if (contextText !== undefined) {
-		items.push({ type: "message", role: "user", content: [{ type: "input_text", text: contextText }] })
-	}
+function historyToCodexInput(history: readonly ConversationItem[], cwd: string): CodexInputItem[] {
+	const items: CodexInputItem[] = [
+		{ type: "message", role: "user", content: [{ type: "input_text", text: renderEnvironmentContext(cwd) }] }
+	]
 	const customCallIds = new Set<string>()
 	for (const item of history) {
 		appendHistoryItem(items, item, customCallIds)
@@ -82,31 +93,4 @@ function pushCodexToolOutput(input: CodexInputItem[], call: CodexToolCall, outpu
 	)
 }
 
-function addCodexUsage(total: ResponseUsage, next: ResponseUsage): void {
-	if (next.input_tokens !== undefined) {
-		total.input_tokens = (total.input_tokens ?? 0) + next.input_tokens
-	}
-	if (next.output_tokens !== undefined) {
-		total.output_tokens = (total.output_tokens ?? 0) + next.output_tokens
-	}
-	if (next.cached_tokens !== undefined) {
-		total.cached_tokens = (total.cached_tokens ?? 0) + next.cached_tokens
-	}
-}
-
-function makeTextItem(id: string, text: string, provider: ConversationItemProvider): ConversationItem {
-	return {
-		id,
-		type: "message",
-		role: "assistant",
-		content: [{ type: "output_text", text }],
-		provider,
-		created_at: Date.now()
-	}
-}
-
-function makeReasoningItem(id: string, summary: string, provider: ConversationItemProvider): ConversationItem {
-	return { id, type: "reasoning", summary, provider, created_at: Date.now() }
-}
-
-export { addCodexUsage, historyToCodexInput, makeReasoningItem, makeTextItem, pushCodexToolInput, pushCodexToolOutput }
+export { historyToCodexInput, pushCodexToolInput, pushCodexToolOutput }

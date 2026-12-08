@@ -28,7 +28,6 @@ interface CodexFunctionToolDef {
 	name: string
 	description: string
 	parameters: Record<string, unknown>
-	strict?: boolean
 }
 
 interface CodexCustomToolDef {
@@ -63,7 +62,6 @@ interface CodexResponseResult {
 interface SendCodexResponseOptions {
 	auth: ResolvedCodexAuth
 	sessionId: string
-	threadId: string
 	turnState?: string
 	model: string
 	instructions: string
@@ -90,8 +88,8 @@ function buildCodexHeaders(options: SendCodexResponseOptions): Record<string, st
 		version: CODEX_CLI_VERSION,
 		"user-agent": CODEX_USER_AGENT,
 		"session-id": options.sessionId,
-		"thread-id": options.threadId,
-		"x-client-request-id": options.threadId,
+		"thread-id": options.sessionId,
+		"x-client-request-id": options.sessionId,
 		[EXCLUDE_HEADER]: EXCLUDED_FIELDS,
 		[EXCLUDE_STREAM_FIELDS_HEADER]: EXCLUDED_STREAM_FIELDS
 	}

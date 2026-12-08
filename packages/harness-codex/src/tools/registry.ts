@@ -2,14 +2,12 @@ import type { CodexToolDef } from "#/client/responses.ts"
 import { executeApplyPatch } from "#/tools/apply-patch.ts"
 import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { z } from "zod"
 
 import type { HarnessToolEnvironment } from "@cantos/core"
-import type { BackgroundTaskRegistry } from "@cantos/harness-runtime"
+import { type BackgroundTaskRegistry, parseJsonRecord } from "@cantos/harness-runtime"
 
 const APPLY_PATCH_LARK_PATH = join(import.meta.dirname, "../../tools/apply_patch.lark")
 const grammarCache: { value?: string } = {}
-const JsonRecordSchema = z.record(z.string(), z.unknown())
 
 function loadApplyPatchGrammar(): string {
 	grammarCache.value ??= readFileSync(APPLY_PATCH_LARK_PATH, "utf8")
@@ -120,15 +118,6 @@ interface CodexToolExecResult {
 	isError: boolean
 }
 
-function parseJsonObject(raw: string): Record<string, unknown> {
-	try {
-		const parsed = JsonRecordSchema.safeParse(JSON.parse(raw))
-		return parsed.success ? parsed.data : {}
-	} catch {
-		return {}
-	}
-}
-
 async function runExecCommand(
 	args: Record<string, unknown>,
 	env: HarnessToolEnvironment,
@@ -191,7 +180,7 @@ async function dispatchCodexTool(
 	if (call.name === "apply_patch") {
 		return { output: await executeApplyPatch(call.rawInput, env), isError: false }
 	}
-	const args = parseJsonObject(call.rawInput)
+	const args = parseJsonRecord(call.rawInput) ?? {}
 	if (call.name === "exec_command") {
 		return runExecCommand(args, env, tasks)
 	}

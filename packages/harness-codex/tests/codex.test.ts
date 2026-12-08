@@ -1,6 +1,6 @@
 import { createCodexHarnessAdapter } from "#/adapter.ts"
 import { TURN_STATE_HEADER } from "#/client/responses-stream.ts"
-import { computeCodexContextDelta } from "#/context.ts"
+import { historyToCodexInput } from "#/history.ts"
 import { executeApplyPatch } from "#/tools/apply-patch.ts"
 import { getNativeCodexTools } from "#/tools/registry.ts"
 import { createHash } from "node:crypto"
@@ -44,18 +44,14 @@ describe("Codex upstream prompt integrity", () => {
 	})
 })
 
-describe("Codex context diffing & apply_patch", () => {
-	it("emits full context first and minimal diff when cwd changes", () => {
-		const first = {
-			cwd: "/repo",
-			shell: "/bin/zsh",
-			currentDate: "2026-11-29",
-			timezone: "UTC",
-			agentsMd: "Be concise."
+describe("Codex environment context & apply_patch", () => {
+	it("prepends <environment_context> with cwd when converting history", () => {
+		const [first] = historyToCodexInput([], "/repo")
+		expect(first?.type).toBe("message")
+		if (first?.type === "message") {
+			expect(first.role).toBe("user")
+			expect(first.content[0]?.text).toContain("<cwd>/repo</cwd>")
 		}
-		expect(computeCodexContextDelta(undefined, first)).toContain("<cwd>/repo</cwd>")
-		expect(computeCodexContextDelta(first, first)).toBeUndefined()
-		expect(computeCodexContextDelta(first, { ...first, cwd: "/repo/sub" })).toContain("<cwd>/repo/sub</cwd>")
 	})
 
 	it("applies Add File and Update File hunks through HarnessToolEnvironment", async () => {

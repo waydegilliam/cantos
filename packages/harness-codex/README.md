@@ -41,7 +41,7 @@ Emulated **OpenAI Codex CLI** TypeScript harness adapter implementing `@cantos/c
 | Cross-provider history replay | **Implemented**     | `historyToCodexInput` translates Claude/unified items into Codex `input` items.                                                                     |
 | Prompt caching                | **Implemented**     | Sends `prompt_cache_key: sessionId` on every request.                                                                                               |
 | Compaction                    | **Not implemented** | Auto-compaction and `remote_compaction_v2` are not wired yet.                                                                                       |
-| `AGENTS.md` & context delta   | **Partial**         | `captureCodexContext` / `computeCodexContextDelta` exist, but filesystem discovery and cross-turn snapshot persistence are not wired yet.           |
+| `AGENTS.md` & context delta   | **Not implemented** | Initial `<environment_context>` is prepended; `AGENTS.md` discovery and cross-turn context deltas are not wired yet.                                |
 | Cross-turn `turnState`        | **In-memory only**  | Propagated between tool rounds of a single `streamResponse` call, not persisted across turns in DB.                                                 |
 | Live token streaming          | **Buffered**        | `adapter.ts` currently buffers per-round deltas in `queuedEvents` and yields after each HTTP round finishes.                                        |
 | Permissions / HITL approvals  | **Not implemented** | Tools execute immediately inside `HarnessToolEnvironment`.                                                                                          |

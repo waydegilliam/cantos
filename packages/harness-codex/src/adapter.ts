@@ -6,31 +6,30 @@ import {
 	type CodexToolCall,
 	streamCodexResponse
 } from "#/client/responses.ts"
-import {
-	addCodexUsage,
-	historyToCodexInput,
-	makeReasoningItem,
-	makeTextItem,
-	pushCodexToolInput,
-	pushCodexToolOutput
-} from "#/history.ts"
+import { historyToCodexInput, pushCodexToolInput, pushCodexToolOutput } from "#/history.ts"
 import { loadCodexInstructions } from "#/prompts.ts"
 import { executeCodexTool, getNativeCodexTools } from "#/tools/registry.ts"
 import { randomUUID } from "node:crypto"
 
 import {
-	type ConversationItem,
 	type ConversationItemProvider,
 	type HarnessAdapter,
 	type HarnessRunContext,
+	MODEL_DEFAULTS,
 	ModelId,
 	type ModelThinkingLevel,
 	type ResponseStreamEvent,
 	type ResponseUsage
 } from "@cantos/core"
-import { BackgroundTaskRegistry } from "@cantos/harness-runtime"
+import {
+	addResponseUsage,
+	BackgroundTaskRegistry,
+	emitToolCallExecution,
+	formatResponseErrorEvent,
+	makeAssistantMessageItem,
+	makeReasoningItem
+} from "@cantos/harness-runtime"
 
-const DEFAULT_CODEX_MODEL = "gpt-6.2-sol"
 const MAX_TOOL_ROUNDS = 48
 
 interface CodexHarnessAdapterOptions {
@@ -57,7 +56,7 @@ function createDeltaCollector(
 					ids.reasoning = `item_${randomUUID()}`
 					queuedEvents.push({
 						type: "response.output_item.added",
-						item: makeReasoningItem(ids.reasoning, "", provider)
+						item: makeReasoningItem(ids.reasoning, "", { provider })
 					})
 				}
 				queuedEvents.push({ type: "response.reasoning_summary_text.delta", item_id: ids.reasoning, delta })
@@ -67,7 +66,7 @@ function createDeltaCollector(
 					ids.text = `item_${randomUUID()}`
 					queuedEvents.push({
 						type: "response.output_item.added",
-						item: makeTextItem(ids.text, "", provider)
+						item: makeAssistantMessageItem(ids.text, "", provider)
 					})
 				}
 				queuedEvents.push({ type: "response.output_text.delta", item_id: ids.text, delta })
@@ -77,13 +76,13 @@ function createDeltaCollector(
 			if (ids.reasoning !== undefined) {
 				queuedEvents.push({
 					type: "response.output_item.done",
-					item: makeReasoningItem(ids.reasoning, reasoningText, provider)
+					item: makeReasoningItem(ids.reasoning, reasoningText, { provider })
 				})
 			}
 			if (ids.text !== undefined) {
 				queuedEvents.push({
 					type: "response.output_item.done",
-					item: makeTextItem(ids.text, outputText, provider)
+					item: makeAssistantMessageItem(ids.text, outputText, provider)
 				})
 			}
 		}
@@ -100,32 +99,11 @@ async function* runSingleCodexToolCall(
 	}
 ): AsyncGenerator<ResponseStreamEvent> {
 	pushCodexToolInput(ctx.input, call)
-	const callItem: ConversationItem = {
-		id: `item_${randomUUID()}`,
-		type: "function_call",
-		call_id: call.callId,
-		name: call.name,
-		arguments: call.rawInput,
-		is_custom: call.kind === "custom",
-		provider: ctx.provider,
-		created_at: Date.now()
-	}
-	yield { type: "response.output_item.added", item: callItem }
-	yield { type: "response.output_item.done", item: callItem }
-
-	const startedAt = Date.now()
-	const result = await executeCodexTool({ name: call.name, rawInput: call.rawInput }, ctx.run.virtualEnv, ctx.tasks)
-	const outputItem: ConversationItem = {
-		id: `item_${randomUUID()}`,
-		type: "function_call_output",
-		call_id: call.callId,
-		output: result.output,
-		is_error: result.isError,
-		duration_ms: Date.now() - startedAt,
-		created_at: Date.now()
-	}
-	yield { type: "response.output_item.added", item: outputItem }
-	yield { type: "response.output_item.done", item: outputItem }
+	const result = yield* emitToolCallExecution(
+		{ callId: call.callId, name: call.name, arguments: call.rawInput, isCustom: call.kind === "custom" },
+		ctx.provider,
+		() => executeCodexTool({ name: call.name, rawInput: call.rawInput }, ctx.run.virtualEnv, ctx.tasks)
+	)
 	pushCodexToolOutput(ctx.input, call, result.output)
 }
 
@@ -133,7 +111,7 @@ interface CodexRunState {
 	run: HarnessRunContext
 	model: ModelId
 	provider: ConversationItemProvider
-	options: CodexHarnessAdapterOptions
+	compressBody: boolean
 	fetchImpl: typeof fetch
 	tasks: BackgroundTaskRegistry
 	totalUsage: ResponseUsage
@@ -149,7 +127,7 @@ interface CodexSession {
 
 function recordRoundOutput(state: CodexRunState, session: CodexSession, response: CodexResponseResult): void {
 	session.turnState = response.turnState ?? session.turnState
-	addCodexUsage(state.totalUsage, response.usage)
+	addResponseUsage(state.totalUsage, response.usage)
 	if (response.outputText.length > 0) {
 		session.input.push({
 			type: "message",
@@ -167,9 +145,8 @@ async function* runOneCodexRound(
 	const collector = createDeltaCollector(queuedEvents, state.provider)
 	const response = await streamCodexResponse({
 		auth: session.auth,
-		compressBody: state.options.compressBody,
+		compressBody: state.compressBody,
 		sessionId: state.run.conversationId,
-		threadId: state.run.conversationId,
 		turnState: session.turnState,
 		model: state.model,
 		instructions: session.instructions,
@@ -212,29 +189,15 @@ async function* runCodexRounds(state: CodexRunState): AsyncGenerator<ResponseStr
 	return "completed"
 }
 
-function formatCodexError(run: HarnessRunContext, totalUsage: ResponseUsage, error: unknown): ResponseStreamEvent {
-	if (run.abortSignal.aborted) {
-		return { type: "response.completed", response_id: run.responseId, status: "cancelled", usage: totalUsage }
-	}
-	const message = error instanceof Error ? error.message : String(error)
-	return {
-		type: "response.completed",
-		response_id: run.responseId,
-		status: "failed",
-		usage: totalUsage,
-		error: message
-	}
-}
-
 async function* streamCodexAdapterResponse(
 	run: HarnessRunContext,
 	deps: {
-		options: CodexHarnessAdapterOptions
+		compressBody: boolean
 		fetchImpl: typeof fetch
 		tasks: BackgroundTaskRegistry
 	}
 ): AsyncGenerator<ResponseStreamEvent> {
-	const model = ModelId.parse(run.model ?? DEFAULT_CODEX_MODEL)
+	const model = ModelId.parse(run.model ?? MODEL_DEFAULTS.codex[0])
 	const provider: ConversationItemProvider = { type: "codex", model, account_id: run.accountId }
 	const totalUsage: ResponseUsage = {}
 	yield {
@@ -251,14 +214,14 @@ async function* streamCodexAdapterResponse(
 			run,
 			model,
 			provider,
-			options: deps.options,
+			compressBody: deps.compressBody,
 			fetchImpl: deps.fetchImpl,
 			tasks: deps.tasks,
 			totalUsage
 		})
 		yield { type: "response.completed", response_id: run.responseId, status, usage: totalUsage }
 	} catch (error) {
-		yield formatCodexError(run, totalUsage, error)
+		yield formatResponseErrorEvent(run, totalUsage, error)
 	}
 }
 
@@ -271,7 +234,7 @@ async function* streamCodexAdapterResponse(
  */
 function createCodexHarnessAdapter(options: CodexHarnessAdapterOptions = {}): HarnessAdapter {
 	const deps = {
-		options,
+		compressBody: options.compressBody === true,
 		fetchImpl: options.fetchImpl ?? fetch,
 		tasks: new BackgroundTaskRegistry()
 	}
