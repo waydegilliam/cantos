@@ -1,11 +1,11 @@
 import type { SystemBlock } from "#/client/subscription-wire.ts"
 import { readFileSync } from "node:fs"
-import { fileURLToPath } from "node:url"
+import { join } from "node:path"
 import { z } from "zod"
 
-const SYSTEM_JSON_PATH = fileURLToPath(new URL("../prompts/claude-code-system.json", import.meta.url))
-const COMPACT_MD_PATH = fileURLToPath(new URL("../prompts/compact.md", import.meta.url))
-const UPSTREAM_MANIFEST_PATH = fileURLToPath(new URL("../prompts/upstream.json", import.meta.url))
+const SYSTEM_JSON_PATH = join(import.meta.dirname, "../prompts/claude-code-system.json")
+const COMPACT_MD_PATH = join(import.meta.dirname, "../prompts/compact.md")
+const UPSTREAM_MANIFEST_PATH = join(import.meta.dirname, "../prompts/upstream.json")
 
 const SystemBlockSchema = z.object({
 	type: z.literal("text"),

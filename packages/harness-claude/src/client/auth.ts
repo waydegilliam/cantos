@@ -29,6 +29,13 @@ const OAUTH_SCOPES = [
 ]
 const REFRESH_MARGIN_MS = 5 * 60 * 1000
 
+const COMMON_CLAUDE_HEADERS: Record<string, string> = {
+	"anthropic-version": "2023-06-01",
+	"anthropic-dangerous-direct-browser-access": "true",
+	"user-agent": CLAUDE_USER_AGENT,
+	"x-app": "cli"
+}
+
 const ClaudeTokenResponse = z.object({
 	access_token: z.string(),
 	refresh_token: z.string().optional(),
@@ -72,37 +79,19 @@ function startClaudeSubscriptionLogin(): { authorizeUrl: string; verifier: strin
 	return { authorizeUrl: url.toString(), verifier: pkce.verifier, state: pkce.state }
 }
 
-/**
- * Exchanges a Claude OAuth authorization code for access and refresh tokens.
- *
- * Strips any trailing `#state` fragment from pasted callback codes so manual
- * copy-paste flows do not fail token exchange with `invalid_grant`.
- *
- * @throws {Error} When the OAuth token endpoint returns a non-2xx status.
- */
-async function completeClaudeSubscriptionLogin(opts: {
-	code: string
-	verifier: string
-	state: string
-	fetchImpl?: typeof fetch
-}): Promise<ClaudeOauthTokenResult> {
-	const doFetch = opts.fetchImpl ?? fetch
-	const cleanCode = opts.code.trim().split("#")[0] ?? opts.code.trim()
+async function postOauthToken(
+	payload: Record<string, string>,
+	errorPrefix: string,
+	doFetch: typeof fetch
+): Promise<ClaudeOauthTokenResult> {
 	const response = await doFetch(OAUTH_TOKEN_URL, {
 		method: "POST",
 		headers: { "content-type": "application/json" },
-		body: JSON.stringify({
-			grant_type: "authorization_code",
-			code: cleanCode,
-			state: opts.state,
-			client_id: OAUTH_CLIENT_ID,
-			redirect_uri: OAUTH_MANUAL_REDIRECT_URI,
-			code_verifier: opts.verifier
-		})
+		body: JSON.stringify(payload)
 	})
 	if (!response.ok) {
 		const detail = await response.text().catch(() => "")
-		throw new Error(`Claude OAuth exchange failed (${response.status}): ${detail}`)
+		throw new Error(`${errorPrefix} (${response.status}): ${detail}`)
 	}
 	const parsed = ClaudeTokenResponse.parse(await response.json())
 	return {
@@ -112,26 +101,45 @@ async function completeClaudeSubscriptionLogin(opts: {
 	}
 }
 
+/**
+ * Exchanges a Claude OAuth authorization code for access and refresh tokens.
+ *
+ * Strips any trailing `#state` fragment from pasted callback codes so manual
+ * copy-paste flows do not fail token exchange with `invalid_grant`.
+ *
+ * @throws {Error} When the OAuth token endpoint returns a non-2xx status.
+ */
+function completeClaudeSubscriptionLogin(opts: {
+	code: string
+	verifier: string
+	state: string
+	fetchImpl?: typeof fetch
+}): Promise<ClaudeOauthTokenResult> {
+	return postOauthToken(
+		{
+			grant_type: "authorization_code",
+			code: opts.code.trim().replace(/#.*$/u, ""),
+			state: opts.state,
+			client_id: OAUTH_CLIENT_ID,
+			redirect_uri: OAUTH_MANUAL_REDIRECT_URI,
+			code_verifier: opts.verifier
+		},
+		"Claude OAuth exchange failed",
+		opts.fetchImpl ?? fetch
+	)
+}
+
 async function refreshClaudeOauthToken(refreshToken: string, doFetch: typeof fetch): Promise<ClaudeOauthTokenResult> {
-	const response = await doFetch(OAUTH_TOKEN_URL, {
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify({
+	const result = await postOauthToken(
+		{
 			grant_type: "refresh_token",
 			refresh_token: refreshToken,
 			client_id: OAUTH_CLIENT_ID
-		})
-	})
-	if (!response.ok) {
-		const detail = await response.text().catch(() => "")
-		throw new Error(`Claude OAuth token refresh failed (${response.status}): ${detail}`)
-	}
-	const parsed = ClaudeTokenResponse.parse(await response.json())
-	return {
-		accessToken: parsed.access_token,
-		refreshToken: parsed.refresh_token ?? refreshToken,
-		expiresAt: Date.now() + (parsed.expires_in ?? 3600) * 1000
-	}
+		},
+		"Claude OAuth token refresh failed",
+		doFetch
+	)
+	return { ...result, refreshToken: result.refreshToken ?? refreshToken }
 }
 
 /**
@@ -151,12 +159,9 @@ async function resolveClaudeCredential(
 			mode: "api-key",
 			endpoint: `${baseUrl}/v1/messages?beta=true`,
 			headers: {
+				...COMMON_CLAUDE_HEADERS,
 				"x-api-key": credential.apiKey,
-				"anthropic-version": "2023-06-01",
-				"anthropic-beta": CLAUDE_BETA_FEATURES,
-				"anthropic-dangerous-direct-browser-access": "true",
-				"user-agent": CLAUDE_USER_AGENT,
-				"x-app": "cli"
+				"anthropic-beta": CLAUDE_BETA_FEATURES
 			}
 		}
 	}
@@ -166,23 +171,16 @@ async function resolveClaudeCredential(
 	if (expiresAt <= Date.now() + REFRESH_MARGIN_MS && credential.refreshToken !== undefined) {
 		const refreshed = await refreshClaudeOauthToken(credential.refreshToken, fetchImpl)
 		;({ accessToken } = refreshed)
-		await credential.onTokenRefresh?.({
-			accessToken: refreshed.accessToken,
-			refreshToken: refreshed.refreshToken,
-			expiresAt: refreshed.expiresAt
-		})
+		await credential.onTokenRefresh?.(refreshed)
 	}
 
 	return {
 		mode: "subscription",
 		endpoint: "https://api.anthropic.com/v1/messages?beta=true",
 		headers: {
+			...COMMON_CLAUDE_HEADERS,
 			authorization: `Bearer ${accessToken}`,
-			"anthropic-version": "2023-06-01",
-			"anthropic-beta": `oauth-2025-04-20,${CLAUDE_BETA_FEATURES}`,
-			"anthropic-dangerous-direct-browser-access": "true",
-			"user-agent": CLAUDE_USER_AGENT,
-			"x-app": "cli"
+			"anthropic-beta": `oauth-2025-04-20,${CLAUDE_BETA_FEATURES}`
 		},
 		identity: { accountUuid: credential.providerAccountId }
 	}

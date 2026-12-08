@@ -1,5 +1,5 @@
 import { xxh64 } from "#/client/xxh64.ts"
-import { createHash, randomBytes } from "node:crypto"
+import { hash, randomBytes, randomInt } from "node:crypto"
 
 const CLAUDE_CODE_VERSION = "2.1.325"
 const CLAUDE_IDENTITY = "You are a Claude agent, built on Anthropic's Claude Agent SDK."
@@ -30,10 +30,6 @@ interface ClaudeMessageLike {
 	content: string | readonly { readonly type: string; readonly text?: string }[]
 }
 
-function sha256Hex(input: string): string {
-	return createHash("sha256").update(input, "utf8").digest("hex")
-}
-
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value)
 }
@@ -61,15 +57,15 @@ function computeFingerprint(messages: readonly ClaudeMessageLike[], version: str
 	const text = extractFirstUserText(messages)
 	const units = [4, 7, 20].map((idx) => (idx < text.length ? (text.codePointAt(idx) ?? 48) : 48))
 	const selected = String.fromCodePoint(...units)
-	return sha256Hex(`59cf53e54c78${selected}${version}`).slice(0, 3)
+	return hash("sha256", `59cf53e54c78${selected}${version}`, "hex").slice(0, 3)
 }
 
 function computeDeviceId(identity: SubscriptionIdentity, sessionId: string): string {
 	const install = identity.installId ?? sessionId
 	if (identity.accountUuid !== undefined && identity.accountUuid.length > 0) {
-		return sha256Hex(`omp-claude-device-id-v2\0${install}\0${identity.accountUuid}`)
+		return hash("sha256", `omp-claude-device-id-v2\0${install}\0${identity.accountUuid}`, "hex")
 	}
-	return sha256Hex(`omp-claude-device-id-v1:${install}`)
+	return hash("sha256", `omp-claude-device-id-v1:${install}`, "hex")
 }
 
 /**
@@ -148,16 +144,14 @@ function normalizeSystemBlocks(system: unknown): SystemBlock[] {
 }
 
 function stripExistingHeaderBlocks(blocks: SystemBlock[]): SystemBlock[] {
-	const hasGenerated =
-		blocks[0]?.text.startsWith(BILLING_PREFIX) === true &&
-		(blocks[1]?.text === CLAUDE_IDENTITY || blocks[1]?.text === LEGACY_IDENTITY)
-	if (hasGenerated) {
-		return blocks.slice(2).filter((block) => block.text.length > 0)
+	const isIdentity = (block?: SystemBlock) => block?.text === CLAUDE_IDENTITY || block?.text === LEGACY_IDENTITY
+	let skip = 0
+	if (blocks[0]?.text.startsWith(BILLING_PREFIX) === true && isIdentity(blocks[1])) {
+		skip = 2
+	} else if (isIdentity(blocks[0])) {
+		skip = 1
 	}
-	if (blocks[0]?.text === CLAUDE_IDENTITY || blocks[0]?.text === LEGACY_IDENTITY) {
-		return blocks.slice(1).filter((block) => block.text.length > 0)
-	}
-	return blocks.filter((block) => block.text.length > 0)
+	return blocks.slice(skip).filter((block) => block.text.length > 0)
 }
 
 function patchCchChecksum(serialized: string): string {
@@ -217,14 +211,14 @@ function encodeSubscriptionWireBody(
  * subscription payloads without altering JSON semantics.
  */
 function padForGzip(body: string): Uint8Array {
-	const rand = randomBytes(2 + GZIP_PADDING_LENGTHS)
-	const length = ((rand[0] ?? 0) | ((rand[1] ?? 0) << 8)) % GZIP_PADDING_LENGTHS
+	const length = randomInt(GZIP_PADDING_LENGTHS)
+	const rand = randomBytes(length)
 	const base = Buffer.from(body, "utf8")
 	const out = new Uint8Array(base.length + 1 + length)
 	out.set(base, 0)
 	out[base.length] = 0x20
 	for (let idx = 0; idx < length; idx += 1) {
-		out[base.length + 1 + idx] = ((rand[2 + idx] ?? 0) & 1) === 0 ? 0x20 : 0x09
+		out[base.length + 1 + idx] = ((rand[idx] ?? 0) & 1) === 0 ? 0x20 : 0x09
 	}
 	return out
 }

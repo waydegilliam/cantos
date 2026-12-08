@@ -66,28 +66,21 @@ interface StreamAccumulator {
 function handleBlockStart(acc: StreamAccumulator, event: ParsedSsePayload): void {
 	const idx = event.index ?? 0
 	const blockType = event.content_block?.type
+	if (blockType !== "text" && blockType !== "thinking" && blockType !== "tool_use") {
+		return
+	}
+	acc.activeBlocks.set(idx, {
+		kind: blockType,
+		text: "",
+		signature: "",
+		toolId: blockType === "tool_use" ? (event.content_block?.id ?? "") : "",
+		toolName: blockType === "tool_use" ? (event.content_block?.name ?? "") : "",
+		inputJson: ""
+	})
 	if (blockType === "text") {
-		acc.activeBlocks.set(idx, { kind: "text", text: "", signature: "", toolId: "", toolName: "", inputJson: "" })
 		acc.callbacks?.onTextStart?.(idx)
 	} else if (blockType === "thinking") {
-		acc.activeBlocks.set(idx, {
-			kind: "thinking",
-			text: "",
-			signature: "",
-			toolId: "",
-			toolName: "",
-			inputJson: ""
-		})
 		acc.callbacks?.onThinkingStart?.(idx)
-	} else if (blockType === "tool_use") {
-		acc.activeBlocks.set(idx, {
-			kind: "tool_use",
-			text: "",
-			signature: "",
-			toolId: event.content_block?.id ?? "",
-			toolName: event.content_block?.name ?? "",
-			inputJson: ""
-		})
 	}
 }
 
@@ -169,7 +162,7 @@ function applyClaudeEvent(
 }
 
 async function consumeClaudeSseStream(
-	body: ReadableStream<Uint8Array>,
+	body: ReadableStream<Uint8Array<ArrayBuffer>>,
 	opts: { signal?: AbortSignal; callbacks?: ClaudeStreamCallbacks }
 ): Promise<ClaudeMessageResult> {
 	const acc: StreamAccumulator = {

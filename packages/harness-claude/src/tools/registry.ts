@@ -1,13 +1,12 @@
 import type { ClaudeToolDefinition } from "#/client/messages.ts"
 import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { join, resolve } from "node:path"
 import { z } from "zod"
 
 import type { HarnessToolEnvironment } from "@cantos/core"
 import type { BackgroundTaskRegistry } from "@cantos/harness-runtime"
 
-const UPSTREAM_TOOLS_PATH = fileURLToPath(new URL("../../tools/upstream.json", import.meta.url))
+const UPSTREAM_TOOLS_PATH = join(import.meta.dirname, "../../tools/upstream.json")
 const DEFAULT_NATIVE_TOOLS = ["Bash", "Read", "Edit", "Write"] as const
 const MAX_OUTPUT_CHARS = 30_000
 
@@ -144,8 +143,8 @@ function applyStringEdit(
 		}
 	}
 	const updated = opts.replaceAll
-		? original.split(opts.oldString).join(opts.newString)
-		: original.replace(opts.oldString, opts.newString)
+		? original.replaceAll(opts.oldString, () => opts.newString)
+		: original.replace(opts.oldString, () => opts.newString)
 	return { updated }
 }
 

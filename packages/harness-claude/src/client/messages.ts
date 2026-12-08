@@ -118,8 +118,8 @@ function buildRequestBody(options: SendClaudeMessageOptions): {
 }
 
 function parseAnthropicRetryAfterMs(headers: Headers): number | undefined {
-	const raw = headers.get("retry-after-ms")
-	if (raw === null) {
+	const raw = headers.get("retry-after-ms")?.trim()
+	if (raw === undefined || raw.length === 0) {
 		return undefined
 	}
 	const parsed = Number(raw)
