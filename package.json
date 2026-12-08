@@ -13,15 +13,12 @@
 	"packageManager": "pnpm@12.23.0",
 	"devDependencies": {
 		"@types/node": "catalog:dev",
-		"@types/react": "catalog:dev",
-		"@types/react-dom": "catalog:dev",
 		"@vitejs/plugin-react": "6.3.0",
 		"eslint-plugin-better-tailwindcss": "4.11.0",
+		"fallow": "3.52.0",
 		"oxfmt": "0.79.0",
 		"oxlint": "1.94.0",
 		"oxlint-tsgolint": "7.0.2007",
-		"react": "catalog:",
-		"react-dom": "catalog:",
 		"typescript": "7.0.2",
 		"vite": "8.3.8",
 		"vitest": "5.1.1"

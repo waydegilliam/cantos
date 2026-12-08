@@ -1,0 +1,22 @@
+{
+	"$schema": "../../node_modules/fallow/schema.json",
+	"ignorePatterns": ["apps/macos"],
+	"ignoreDependencies": ["eslint-plugin-better-tailwindcss", "fallow", "oxfmt", "oxlint", "oxlint-tsgolint"],
+	"rules": {
+		"unused-dev-dependencies": "error",
+		"unused-optional-dependencies": "error",
+		"unused-namespace-members": "error",
+		"unrendered-components": "error",
+		"unused-component-props": "error",
+		"unlisted-binaries": "error",
+		"duplicate-export-aliases": "error",
+		"type-only-dependencies": "error",
+		"test-only-dependencies": "error",
+		"re-export-cycle": "error",
+		"package-cycle": "error",
+		"stale-suppressions": "error",
+		"unused-catalog-entries": "error",
+		"empty-catalog-groups": "error",
+		"unused-dependency-overrides": "error"
+	}
+}
