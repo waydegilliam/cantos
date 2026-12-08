@@ -1,0 +1,105 @@
+amends "package://github.com/jdx/hk/releases/download/v2.15.0/hk@2.15.0#/Config.pkl"
+import "package://github.com/jdx/hk/releases/download/v2.15.0/hk@2.15.0#/Builtins.pkl"
+
+local swiftGlobs = List(
+	"apps/*/Package.swift",
+	"apps/*/Sources/**/*.swift",
+	"apps/*/Tests/**/*.swift",
+	"packages/*/Package.swift",
+	"packages/*/Sources/**/*.swift",
+	"packages/*/Tests/**/*.swift"
+)
+
+local pythonGlobs = List("**/*.py", "**/*.pyi", ".agents/hooks/**/*.py")
+
+local linters = new Mapping<String, Step> {
+	["check-merge-conflict"] = Builtins.check_merge_conflict
+	["check-added-large-files"] = Builtins.check_added_large_files
+	["oxlint"] = (Builtins.ox_lint) {
+		check = "pnpm exec oxlint -c .config/oxlint/config.json --format stylish {{files}}"
+		fix = "pnpm exec oxlint -c .config/oxlint/config.json --format stylish --fix {{files}}"
+	}
+	["oxfmt"] = (Builtins.oxfmt) {
+		depends = List("oxlint")
+		exclude = List("**/pnpm-lock.yaml", "**/.config/mise/mise.lock", "**/mise.lock")
+		check = "pnpm exec oxfmt -c .config/oxfmt/config.json --list-different {{files}}"
+		check_list_files = "pnpm exec oxfmt -c .config/oxfmt/config.json --list-different {{files}}"
+		check_diff = null
+		fix = "pnpm exec oxfmt -c .config/oxfmt/config.json --write {{files}}"
+	}
+	["ast-grep"] = new Step {
+		glob = List(
+			".github/workflows/*.yml",
+			".github/workflows/*.yaml",
+			".github/actions/**/action.yml",
+			".github/actions/**/action.yaml",
+			"**/*.ts",
+			"**/*.tsx"
+		)
+		check = "ast-grep scan --config .config/ast-grep/sgconfig.yml --no-ignore hidden --error {{files}}"
+	}
+	["swift-format"] = new Step {
+		glob = swiftGlobs
+		check = "bash -euo pipefail -c 'status=0; for f in \"$@\"; do if ! diff -u \"$f\" <(swift format format --configuration .config/swift-format/config.json \"$f\") >/dev/null; then echo \"Formatting mismatch: $f\" >&2; status=1; fi; done; exit \"$status\"' -- {{files}}"
+		fix = "swift format format --in-place --configuration .config/swift-format/config.json {{files}}"
+	}
+	["swift-lint"] = new Step {
+		glob = swiftGlobs
+		depends = List("swift-format")
+		check = "swift format lint --strict --configuration .config/swift-format/config.json {{files}}"
+	}
+	["ruff"] = (Builtins.ruff) {
+		glob = pythonGlobs
+		check = "ruff check --config .config/ruff/ruff.toml --force-exclude {{files}}"
+		fix = "ruff check --config .config/ruff/ruff.toml --force-exclude --fix {{files}}"
+	}
+	["ruff-format"] = (Builtins.ruff_format) {
+		depends = List("ruff")
+		glob = pythonGlobs
+		check = "ruff format --config .config/ruff/ruff.toml --force-exclude --check --diff {{files}}"
+		fix = "ruff format --config .config/ruff/ruff.toml --force-exclude {{files}}"
+	}
+	["pyrefly"] = new Step {
+		depends = List("ruff-format")
+		glob = List("**/*.py", "**/*.pyi", ".agents/hooks/**/*.py", ".config/pyrefly/**")
+		check = "pyrefly check --config .config/pyrefly/pyrefly.toml"
+	}
+}
+
+hooks {
+	["pre-commit"] {
+		fix = true
+		stash = "git"
+		steps = linters
+	}
+	["fix"] {
+		fix = true
+		steps = linters
+	}
+	["check"] {
+		steps = linters
+	}
+	["commit-msg"] {
+		steps {
+			["conventional-commit"] = Builtins.check_conventional_commit
+		}
+	}
+	["pre-push"] {
+		steps {
+			["typecheck-tsc"] = new Step {
+				glob = List("**/*.ts", "**/*.tsx", "**/tsconfig.json", "**/package.json")
+				workspace_indicator = "tsconfig.json"
+				check = "pnpm exec tsc --noEmit -p '{{workspace_indicator}}'"
+			}
+			["typecheck-swift"] = new Step {
+				glob = swiftGlobs
+				workspace_indicator = "Package.swift"
+				check = "swift build --package-path '{{workspace}}' -Xswiftc -warnings-as-errors"
+			}
+			["test-vitest"] = new Step {
+				glob = List("**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/package.json", ".config/vitest/**")
+				check = "pnpm exec vitest related --run --config .config/vitest/vitest.config.ts {{files}}"
+			}
+		}
+	}
+}

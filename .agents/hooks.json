@@ -1,0 +1,11 @@
+{
+	"hk-pre-commit": {
+		"Stop": [
+			{
+				"type": "command",
+				"command": "./hooks/hk-stop.py",
+				"timeout": 120
+			}
+		]
+	}
+}

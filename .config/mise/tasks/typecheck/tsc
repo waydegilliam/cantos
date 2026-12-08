@@ -10,7 +10,7 @@ if [[ "${usage_force:-}" == "true" ]]; then
 fi
 
 pids=()
-for tsconfig in apps/*/tsconfig.json packages/*/tsconfig.json tsconfig.json; do
+for tsconfig in apps/*/tsconfig.json packages/*/tsconfig.json services/*/tsconfig.json tsconfig.json; do
   if [[ -f "$tsconfig" ]]; then
     pnpm exec tsc "${tsc_project_args[@]}" -p "$tsconfig" &
     pids+=($!)
