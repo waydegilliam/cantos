@@ -4,16 +4,6 @@ interface ChatThreadProps {
 	items: readonly ConversationItem[]
 }
 
-function indexOutputs(items: readonly ConversationItem[]): Map<string, ConversationItemFunctionCallOutput> {
-	const map = new Map<string, ConversationItemFunctionCallOutput>()
-	for (const item of items) {
-		if (item.type === "function_call_output") {
-			map.set(item.call_id, item)
-		}
-	}
-	return map
-}
-
 function ProviderBadge({ provider, model }: { provider: string; model: string }) {
 	return (
 		<div className="mb-1.5 flex items-center gap-2 text-xs text-zinc-400">
@@ -54,19 +44,6 @@ function ReasoningBlock({ item }: { item: Extract<ConversationItem, { type: "rea
 	)
 }
 
-function toolStatusLabel(output: ConversationItemFunctionCallOutput | undefined): {
-	label: string
-	badgeClassName: string
-} {
-	if (output === undefined) {
-		return { label: "running", badgeClassName: "text-amber-300" }
-	}
-	if (output.is_error === true) {
-		return { label: "error", badgeClassName: "text-red-400" }
-	}
-	return { label: "done", badgeClassName: "text-emerald-400" }
-}
-
 function ToolCallCard({
 	call,
 	output
@@ -74,13 +51,21 @@ function ToolCallCard({
 	call: Extract<ConversationItem, { type: "function_call" }>
 	output?: ConversationItemFunctionCallOutput
 }) {
-	const status = toolStatusLabel(output)
+	let label = "done"
+	let badgeClassName = "text-emerald-400"
+	if (output === undefined) {
+		label = "running"
+		badgeClassName = "text-amber-300"
+	} else if (output.is_error === true) {
+		label = "error"
+		badgeClassName = "text-red-400"
+	}
 
 	return (
 		<details className="max-w-3xl rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2 text-xs">
 			<summary className="flex cursor-pointer items-center justify-between gap-2 text-zinc-200">
 				<span className="font-mono">{call.name}</span>
-				<span className={status.badgeClassName}>{status.label}</span>
+				<span className={badgeClassName}>{label}</span>
 			</summary>
 			<div className="mt-2 space-y-2">
 				<pre className="overflow-x-auto rounded bg-zinc-900 p-2 text-zinc-300">{call.arguments}</pre>
@@ -92,22 +77,7 @@ function ToolCallCard({
 	)
 }
 
-function renderItem(item: ConversationItem, outputsByCallId: ReadonlyMap<string, ConversationItemFunctionCallOutput>) {
-	if (item.type === "message") {
-		return <MessageBubble key={item.id} item={item} />
-	}
-	if (item.type === "reasoning") {
-		return <ReasoningBlock key={item.id} item={item} />
-	}
-	if (item.type === "function_call") {
-		return <ToolCallCard key={item.id} call={item} output={outputsByCallId.get(item.call_id)} />
-	}
-	return false
-}
-
 function ChatThread({ items }: ChatThreadProps) {
-	const outputsByCallId = indexOutputs(items)
-
 	if (items.length === 0) {
 		return (
 			<div className="flex flex-1 items-center justify-center p-8 text-sm text-zinc-500">
@@ -116,9 +86,27 @@ function ChatThread({ items }: ChatThreadProps) {
 		)
 	}
 
+	const outputsByCallId = new Map<string, ConversationItemFunctionCallOutput>()
+	for (const item of items) {
+		if (item.type === "function_call_output") {
+			outputsByCallId.set(item.call_id, item)
+		}
+	}
+
 	return (
 		<div className="flex-1 space-y-4 overflow-y-auto px-6 py-6">
-			{items.map((item) => renderItem(item, outputsByCallId))}
+			{items.map((item) => {
+				if (item.type === "message") {
+					return <MessageBubble key={item.id} item={item} />
+				}
+				if (item.type === "reasoning") {
+					return <ReasoningBlock key={item.id} item={item} />
+				}
+				if (item.type === "function_call") {
+					return <ToolCallCard key={item.id} call={item} output={outputsByCallId.get(item.call_id)} />
+				}
+				return false
+			})}
 		</div>
 	)
 }

@@ -22,14 +22,6 @@ interface AccountsModalProps {
 const POLL_INTERVAL_MS = 1500
 const MAX_POLL_ATTEMPTS = 120
 
-function openAuthUrl(url: string) {
-	if (isNativeShell()) {
-		void openExternal(url)
-	} else {
-		window.open(url, "_blank", "noopener,noreferrer")
-	}
-}
-
 function ModalHeader({ onClose }: { onClose: () => void }) {
 	return (
 		<div className="flex items-center justify-between">
@@ -137,7 +129,11 @@ function useConnectActions(opts: {
 		void opts.runTask(async () => {
 			const started = await startOauthAccount({ provider: opts.provider, label: opts.label.trim() || undefined })
 			opts.setOauthFlow(started)
-			openAuthUrl(started.authorizeUrl)
+			if (isNativeShell()) {
+				void openExternal(started.authorizeUrl)
+			} else {
+				window.open(started.authorizeUrl, "_blank", "noopener,noreferrer")
+			}
 		})
 	}
 	const handleCompleteClaudeCode = () => {
