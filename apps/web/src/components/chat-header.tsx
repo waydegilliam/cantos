@@ -9,15 +9,19 @@ interface ChatHeaderProps {
 	onChangeModel: (model: ModelId) => void
 }
 
-function AccountSelect({
-	accounts,
-	selectedAccountId,
-	onChangeAccount
-}: {
+interface AccountSelectProps {
 	accounts: readonly ProviderAccount[]
 	selectedAccountId?: string
 	onChangeAccount: (accountId: string) => void
-}) {
+}
+
+interface ModelSelectProps {
+	models: readonly ModelId[]
+	selectedModel?: ModelId
+	onChangeModel: (model: ModelId) => void
+}
+
+function AccountSelect({ accounts, selectedAccountId, onChangeAccount }: AccountSelectProps) {
 	return (
 		<select
 			aria-label="Account"
@@ -38,15 +42,7 @@ function AccountSelect({
 	)
 }
 
-function ModelSelect({
-	models,
-	selectedModel,
-	onChangeModel
-}: {
-	models: readonly ModelId[]
-	selectedModel?: ModelId
-	onChangeModel: (model: ModelId) => void
-}) {
+function ModelSelect({ models, selectedModel, onChangeModel }: ModelSelectProps) {
 	if (models.length === 0) {
 		return false
 	}

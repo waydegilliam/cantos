@@ -2,19 +2,43 @@ import type { Provider, ProviderAccount, ProviderAuthType } from "@cantos/core"
 
 import type { OauthStartResult } from "@/api"
 
-function ApiKeyFields({
-	provider,
-	apiKey,
-	busy,
-	onChangeApiKey,
-	onSaveApiKey
-}: {
+interface ApiKeyFieldsProps {
 	provider: Provider
 	apiKey: string
 	busy: boolean
 	onChangeApiKey: (value: string) => void
 	onSaveApiKey: () => void
-}) {
+}
+
+interface ManualCodeFieldsProps {
+	oauthCode: string
+	busy: boolean
+	onChangeOauthCode: (value: string) => void
+	onCompleteClaudeCode: () => void
+}
+
+interface ModeToggleBarProps {
+	provider: Provider
+	authType: ProviderAuthType
+	onSelectProvider: (next: Provider) => void
+	onSelectAuthType: (next: ProviderAuthType) => void
+}
+
+interface AuthActionPanelProps {
+	provider: Provider
+	authType: ProviderAuthType
+	apiKey: string
+	oauthFlow?: OauthStartResult
+	oauthCode: string
+	busy: boolean
+	onChangeApiKey: (value: string) => void
+	onChangeOauthCode: (value: string) => void
+	onSaveApiKey: () => void
+	onStartOauth: () => void
+	onCompleteClaudeCode: () => void
+}
+
+function ApiKeyFields({ provider, apiKey, busy, onChangeApiKey, onSaveApiKey }: ApiKeyFieldsProps) {
 	return (
 		<div className="flex gap-2">
 			<input
@@ -36,17 +60,7 @@ function ApiKeyFields({
 	)
 }
 
-function ManualCodeFields({
-	oauthCode,
-	busy,
-	onChangeOauthCode,
-	onCompleteClaudeCode
-}: {
-	oauthCode: string
-	busy: boolean
-	onChangeOauthCode: (value: string) => void
-	onCompleteClaudeCode: () => void
-}) {
+function ManualCodeFields({ oauthCode, busy, onChangeOauthCode, onCompleteClaudeCode }: ManualCodeFieldsProps) {
 	return (
 		<div className="space-y-2">
 			<p className="text-xs text-zinc-400">
@@ -73,17 +87,7 @@ function ManualCodeFields({
 	)
 }
 
-function ModeToggleBar({
-	provider,
-	authType,
-	onSelectProvider,
-	onSelectAuthType
-}: {
-	provider: Provider
-	authType: ProviderAuthType
-	onSelectProvider: (next: Provider) => void
-	onSelectAuthType: (next: ProviderAuthType) => void
-}) {
+function ModeToggleBar({ provider, authType, onSelectProvider, onSelectAuthType }: ModeToggleBarProps) {
 	const activeClassName = "rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-medium capitalize text-zinc-950"
 	const idleClassName =
 		"rounded-lg border border-zinc-800 px-3 py-1.5 text-xs capitalize text-zinc-400 hover:text-zinc-100"
@@ -122,19 +126,7 @@ function ModeToggleBar({
 	)
 }
 
-function AuthActionPanel(props: {
-	provider: Provider
-	authType: ProviderAuthType
-	apiKey: string
-	oauthFlow?: OauthStartResult
-	oauthCode: string
-	busy: boolean
-	onChangeApiKey: (value: string) => void
-	onChangeOauthCode: (value: string) => void
-	onSaveApiKey: () => void
-	onStartOauth: () => void
-	onCompleteClaudeCode: () => void
-}) {
+function AuthActionPanel(props: AuthActionPanelProps) {
 	if (props.authType === "api_key") {
 		return (
 			<ApiKeyFields

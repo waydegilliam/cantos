@@ -19,6 +19,28 @@ interface AccountsModalProps {
 	onChanged: () => Promise<void>
 }
 
+interface LoopbackPollOptions {
+	oauthFlow: OauthStartResult | undefined
+	resetFlow: () => void
+	setOauthFlow: (flow: OauthStartResult | undefined) => void
+	onChanged: () => Promise<void>
+	onError: (message?: string) => void
+}
+
+interface ConnectActionsOptions {
+	provider: Provider
+	label: string
+	apiKey: string
+	oauthFlow: OauthStartResult | undefined
+	oauthCode: string
+	setLabel: (value: string) => void
+	setApiKey: (value: string) => void
+	setOauthFlow: (flow: OauthStartResult | undefined) => void
+	resetFlow: () => void
+	onChanged: () => Promise<void>
+	runTask: (task: () => Promise<void>) => Promise<void>
+}
+
 const POLL_INTERVAL_MS = 1500
 const MAX_POLL_ATTEMPTS = 120
 
@@ -49,13 +71,7 @@ function useTaskRunner(onError: (message?: string) => void) {
 	return { busy, runTask }
 }
 
-function useLoopbackPoll(opts: {
-	oauthFlow: OauthStartResult | undefined
-	resetFlow: () => void
-	setOauthFlow: (flow: OauthStartResult | undefined) => void
-	onChanged: () => Promise<void>
-	onError: (message?: string) => void
-}) {
+function useLoopbackPoll(opts: LoopbackPollOptions) {
 	const { oauthFlow, resetFlow, setOauthFlow, onChanged, onError } = opts
 	useEffect(() => {
 		if (oauthFlow?.mode !== "loopback") {
@@ -100,19 +116,7 @@ function useLoopbackPoll(opts: {
 	}, [oauthFlow, onChanged, onError, resetFlow, setOauthFlow])
 }
 
-function useConnectActions(opts: {
-	provider: Provider
-	label: string
-	apiKey: string
-	oauthFlow: OauthStartResult | undefined
-	oauthCode: string
-	setLabel: (value: string) => void
-	setApiKey: (value: string) => void
-	setOauthFlow: (flow: OauthStartResult | undefined) => void
-	resetFlow: () => void
-	onChanged: () => Promise<void>
-	runTask: (task: () => Promise<void>) => Promise<void>
-}) {
+function useConnectActions(opts: ConnectActionsOptions) {
 	const handleSaveApiKey = () => {
 		void opts.runTask(async () => {
 			await connectApiKeyAccount({

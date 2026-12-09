@@ -10,17 +10,14 @@ interface SidebarProps {
 	onOpenAccounts: () => void
 }
 
-function SidebarItem({
-	conversation,
-	isActive,
-	onSelect,
-	onDelete
-}: {
+interface SidebarItemProps {
 	conversation: Conversation
 	isActive: boolean
 	onSelect: () => void
 	onDelete: () => void
-}) {
+}
+
+function SidebarItem({ conversation, isActive, onSelect, onDelete }: SidebarItemProps) {
 	const rowClassName = isActive
 		? "group flex items-center justify-between gap-2 rounded-lg bg-zinc-800 px-3 py-2 text-sm text-zinc-50"
 		: "group flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"

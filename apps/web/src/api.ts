@@ -55,7 +55,26 @@ async function listAccounts(): Promise<ProviderAccount[]> {
 	return accounts
 }
 
-async function connectApiKeyAccount(input: { provider: Provider; label: string; apiKey: string }): Promise<void> {
+interface ConnectApiKeyInput {
+	provider: Provider
+	label: string
+	apiKey: string
+}
+
+interface CompleteClaudeOauthInput {
+	flowId: string
+	code: string
+	label?: string
+}
+
+interface StreamResponseInput {
+	conversation: string
+	input: string
+	account_id: string
+	model?: ModelId
+}
+
+async function connectApiKeyAccount(input: ConnectApiKeyInput): Promise<void> {
 	await jsonRequest("/api/accounts/api-key", AccountEnvelope, {
 		method: "POST",
 		body: JSON.stringify(input)
@@ -69,7 +88,7 @@ function startOauthAccount(input: { provider: Provider; label?: string }): Promi
 	})
 }
 
-async function completeClaudeOauth(input: { flowId: string; code: string; label?: string }): Promise<void> {
+async function completeClaudeOauth(input: CompleteClaudeOauthInput): Promise<void> {
 	await jsonRequest("/api/accounts/oauth/complete", AccountEnvelope, {
 		method: "POST",
 		body: JSON.stringify(input)
@@ -119,7 +138,7 @@ function emitSseBlock(block: string, onEvent: (event: ResponseStreamEvent) => vo
 
 /** Streams POST /v1/responses SSE frames for a conversation turn. */
 async function streamConversationResponse(
-	input: { conversation: string; input: string; account_id: string; model?: ModelId },
+	input: StreamResponseInput,
 	onEvent: (event: ResponseStreamEvent) => void,
 	signal: AbortSignal
 ): Promise<void> {

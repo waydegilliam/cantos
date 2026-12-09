@@ -24,6 +24,31 @@ interface WorkspaceRefs {
 	abortRef: { current: AbortController | undefined }
 }
 
+interface StreamingTurnOptions {
+	conversationId: string
+	text: string
+	accountId: string
+	model?: ModelId
+	refs: WorkspaceRefs
+	onItemsUpdate: (updater: (prev: ConversationItem[]) => ConversationItem[]) => void
+	onError: (message: string) => void
+}
+
+interface InitialLoadOptions {
+	refreshAccounts: () => Promise<void>
+	setConversations: (list: Conversation[]) => void
+	loadConversation: (id: string) => Promise<void>
+	setErrorMessage: (message: string | undefined) => void
+}
+
+interface ChatActionsOptions {
+	acct: ReturnType<typeof useAccountsState>
+	conv: ReturnType<typeof useConversationsState>
+	refs: WorkspaceRefs
+	setIsStreaming: (value: boolean) => void
+	setErrorMessage: (message: string | undefined) => void
+}
+
 function makeOptimisticUserItem(text: string): ConversationItem {
 	return {
 		id: `local_${crypto.randomUUID()}`,
@@ -34,15 +59,7 @@ function makeOptimisticUserItem(text: string): ConversationItem {
 	}
 }
 
-async function runStreamingTurn(opts: {
-	conversationId: string
-	text: string
-	accountId: string
-	model?: ModelId
-	refs: WorkspaceRefs
-	onItemsUpdate: (updater: (prev: ConversationItem[]) => ConversationItem[]) => void
-	onError: (message: string) => void
-}): Promise<void> {
+async function runStreamingTurn(opts: StreamingTurnOptions): Promise<void> {
 	const controller = new AbortController()
 	opts.refs.abortRef.current = controller
 	try {
@@ -133,12 +150,7 @@ function useConversationsState(
 	return { conversations, setConversations, activeId, setActiveId, items, setItems, loadConversation }
 }
 
-function useInitialLoad(opts: {
-	refreshAccounts: () => Promise<void>
-	setConversations: (list: Conversation[]) => void
-	loadConversation: (id: string) => Promise<void>
-	setErrorMessage: (message: string | undefined) => void
-}) {
+function useInitialLoad(opts: InitialLoadOptions) {
 	const { refreshAccounts, setConversations, loadConversation, setErrorMessage } = opts
 	useEffect(() => {
 		void (async () => {
@@ -181,13 +193,7 @@ function createRemoveChat(conv: ReturnType<typeof useConversationsState>) {
 	}
 }
 
-function useChatActions(opts: {
-	acct: ReturnType<typeof useAccountsState>
-	conv: ReturnType<typeof useConversationsState>
-	refs: WorkspaceRefs
-	setIsStreaming: (value: boolean) => void
-	setErrorMessage: (message: string | undefined) => void
-}) {
+function useChatActions(opts: ChatActionsOptions) {
 	const createNewChat = async () => {
 		const created = await createConversation({
 			default_account_id: opts.acct.selectedAccountId,

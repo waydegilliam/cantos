@@ -1,4 +1,10 @@
-import type { ConversationItem, ConversationItemFunctionCallOutput } from "@cantos/core"
+import type {
+	ConversationItem,
+	ConversationItemFunctionCall,
+	ConversationItemFunctionCallOutput,
+	ConversationItemMessage,
+	ConversationItemReasoning
+} from "@cantos/core"
 
 interface ChatThreadProps {
 	items: readonly ConversationItem[]
@@ -13,7 +19,7 @@ function ProviderBadge({ provider, model }: { provider: string; model: string })
 	)
 }
 
-function MessageBubble({ item }: { item: Extract<ConversationItem, { type: "message" }> }) {
+function MessageBubble({ item }: { item: ConversationItemMessage }) {
 	const text = item.content.map((part) => part.text).join("\n")
 	const isUser = item.role === "user"
 	const wrapperClassName = isUser ? "flex justify-end" : "flex justify-start"
@@ -33,7 +39,7 @@ function MessageBubble({ item }: { item: Extract<ConversationItem, { type: "mess
 	)
 }
 
-function ReasoningBlock({ item }: { item: Extract<ConversationItem, { type: "reasoning" }> }) {
+function ReasoningBlock({ item }: { item: ConversationItemReasoning }) {
 	return (
 		<details className="max-w-3xl rounded-xl border border-zinc-800/80 bg-zinc-950/80 px-3.5 py-2 text-xs text-zinc-400">
 			<summary className="cursor-pointer font-medium text-zinc-300 select-none">
@@ -48,7 +54,7 @@ function ToolCallCard({
 	call,
 	output
 }: {
-	call: Extract<ConversationItem, { type: "function_call" }>
+	call: ConversationItemFunctionCall
 	output?: ConversationItemFunctionCallOutput
 }) {
 	let label = "done"

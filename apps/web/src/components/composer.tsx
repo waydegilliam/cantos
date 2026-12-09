@@ -7,17 +7,14 @@ interface ComposerProps {
 	onStop: () => void
 }
 
-function SendOrStopButton({
-	isStreaming,
-	canSend,
-	onSend,
-	onStop
-}: {
+interface SendOrStopButtonProps {
 	isStreaming: boolean
 	canSend: boolean
 	onSend: () => void
 	onStop: () => void
-}) {
+}
+
+function SendOrStopButton({ isStreaming, canSend, onSend, onStop }: SendOrStopButtonProps) {
 	if (isStreaming) {
 		return (
 			<button
