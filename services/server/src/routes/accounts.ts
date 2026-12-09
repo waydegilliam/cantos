@@ -53,6 +53,13 @@ interface AccountsContext {
 	flows: Map<string, PendingOauthFlow>
 }
 
+interface StartedCodexFlow {
+	flowId: string
+	provider: "codex"
+	mode: "loopback"
+	authorizeUrl: string
+}
+
 async function handleConnectApiKey(ctx: Context, store: CantosStore): Promise<Response> {
 	const parsed = await parseJsonBody(ctx, ConnectApiKey)
 	if (!parsed.ok) {
@@ -67,11 +74,7 @@ async function handleConnectApiKey(ctx: Context, store: CantosStore): Promise<Re
 	return ctx.json({ account }, 201)
 }
 
-async function startCodexFlow(
-	flowId: string,
-	label: string,
-	deps: AccountsContext
-): Promise<{ flowId: string; provider: "codex"; mode: "loopback"; authorizeUrl: string }> {
+async function startCodexFlow(flowId: string, label: string, deps: AccountsContext): Promise<StartedCodexFlow> {
 	const started = await startChatGptLogin()
 	const flow: PendingCodexFlow = {
 		provider: "codex",

@@ -21,6 +21,25 @@ interface ResponsesRouteDeps {
 	getVirtualEnv: (conversationId: string) => HarnessToolEnvironment
 }
 
+interface IncomingTurnOptions {
+	inputItems: ConversationItem[]
+	accountId: string
+	model?: ModelId
+}
+
+interface AdapterRunInput {
+	activeRuns: Map<string, AbortController>
+	conversation: ConversationDetail
+	account: AccountRecord
+	inputItems: ConversationItem[]
+	model?: ModelId
+	thinking?: ResponseCreateRequest["thinking"]
+}
+
+type ResolvedResponseTargets =
+	| { ok: true; conversation: ConversationDetail; account: AccountRecord }
+	| { ok: false; error: string }
+
 function buildAccountCredential(account: AccountRecord, store: CantosStore): ProviderAccountCredential {
 	if (account.credentials.type === "api_key") {
 		return { type: "api_key", apiKey: account.credentials.apiKey ?? "", baseUrl: account.credentials.baseUrl }
@@ -40,7 +59,7 @@ function buildAccountCredential(account: AccountRecord, store: CantosStore): Pro
 async function persistIncomingTurn(
 	store: CantosStore,
 	conversation: ConversationDetail,
-	opts: { inputItems: ConversationItem[]; accountId: string; model?: ModelId }
+	opts: IncomingTurnOptions
 ): Promise<void> {
 	await store.appendItems(conversation.id, opts.inputItems)
 	let title = ""
@@ -65,18 +84,7 @@ async function persistIncomingTurn(
 	})
 }
 
-function streamAdapterRun(
-	ctx: Context,
-	deps: ResponsesRouteDeps,
-	run: {
-		activeRuns: Map<string, AbortController>
-		conversation: ConversationDetail
-		account: AccountRecord
-		inputItems: ConversationItem[]
-		model?: ModelId
-		thinking?: ResponseCreateRequest["thinking"]
-	}
-): Response {
+function streamAdapterRun(ctx: Context, deps: ResponsesRouteDeps, run: AdapterRunInput): Response {
 	const responseId = `resp_${randomUUID()}`
 	const controller = new AbortController()
 	run.activeRuns.set(responseId, controller)
@@ -109,7 +117,7 @@ function streamAdapterRun(
 async function resolveResponseTargets(
 	store: CantosStore,
 	req: ResponseCreateRequest
-): Promise<{ ok: true; conversation: ConversationDetail; account: AccountRecord } | { ok: false; error: string }> {
+): Promise<ResolvedResponseTargets> {
 	const [conversation, account] = await Promise.all([
 		store.getConversation(req.conversation),
 		store.getAccount(req.account_id)
