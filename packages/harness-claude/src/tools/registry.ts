@@ -1,14 +1,15 @@
 import type { ClaudeToolDefinition } from "#/client/messages.ts"
 import { getBashFirstConfig, getBashFirstSteer } from "#/prompts.ts"
 import { hash, randomBytes } from "node:crypto"
-import { readFileSync } from "node:fs"
-import { isAbsolute, join, relative, resolve } from "node:path"
+import { isAbsolute, relative, resolve } from "node:path"
 import { z } from "zod"
 
 import type { HarnessToolEnvironment } from "@cantos/core"
 import type { BackgroundTaskRegistry } from "@cantos/harness-runtime"
 
-const UPSTREAM_TOOLS_PATH = join(import.meta.dirname, "../../tools/upstream.json")
+import rawBashPlatform from "../../prompts/bash-platform.json" with { type: "json" }
+import rawUpstreamTools from "../../tools/upstream.json" with { type: "json" }
+
 const DEFAULT_NATIVE_TOOLS = new Set(["Bash", "Read", "Edit", "Write"])
 const MAX_OUTPUT_CHARS = 30_000
 const DEFAULT_BASH_TIMEOUT_MS = 120_000
@@ -18,10 +19,6 @@ const MAX_BACKGROUND_TIMEOUT_MS = 7_200_000
 const FILE_STATE_CURRENT_SUFFIX = " (file state is current in your context — no need to Read it back)"
 const BASH_INTRO_LINE = "Executes a bash command and returns its output."
 const BASH_OUTPUT_BULLET = "\n- Command output is displayed to you, not reliably to the user."
-const DARWIN_BASH_HEREDOC_PARAGRAPH =
-	"\n\nThis tool runs macOS's /bin/bash (version 3.2), too old to run a heredoc inside `$(...)` reliably. Never write `\"$(cat <<'EOF' … EOF)\"`, even where other instructions show it. Pass multi-line text on stdin (`git commit -F - <<'EOF'`, `gh pr create --body-file - <<'EOF'`) and end the command at `EOF`: run what follows as a separate call. Where a command cannot read stdin, or a skill refuses those options, use one single-quoted string, writing each `'` as `'\\''`."
-const DARWIN_BASH_CONTAINERS_BULLET =
-	"\n- `find`, `grep` and the built-in `rg` each skip `~/Library/Containers` and `~/Library/Group Containers` (other apps' data) unless its own arguments name one, so a plain search from above says nothing about them. This is no safeguard: `find -exec`, `-delete`, `-print0`, `grep -Z`, `--null` and others still go in."
 
 const ClaudeToolDefinitionSchema = z.object({
 	name: z.string(),
@@ -29,7 +26,39 @@ const ClaudeToolDefinitionSchema = z.object({
 	input_schema: z.record(z.string(), z.unknown())
 })
 
-const cache: { upstreamTools?: ClaudeToolDefinition[] } = {}
+const BashPlatformSchema = z.object({
+	darwin: z.object({
+		heredoc: z.string(),
+		containers: z.string()
+	})
+})
+
+const BashInputSchema = z.object({
+	command: z.string().refine((value) => value.trim().length > 0),
+	timeout: z.number().optional(),
+	run_in_background: z.boolean().optional()
+})
+
+const ReadInputSchema = z.object({
+	file_path: z.string().min(1),
+	offset: z.number().optional(),
+	limit: z.number().optional()
+})
+
+const WriteInputSchema = z.object({
+	file_path: z.string().min(1),
+	content: z.string()
+})
+
+const EditInputSchema = z.object({
+	file_path: z.string().min(1),
+	old_string: z.string(),
+	new_string: z.string(),
+	replace_all: z.boolean().optional()
+})
+
+const UPSTREAM_TOOLS: readonly ClaudeToolDefinition[] = z.array(ClaudeToolDefinitionSchema).parse(rawUpstreamTools)
+const BASH_PLATFORM = BashPlatformSchema.parse(rawBashPlatform)
 
 /** Per-turn Claude tool execution state tracking persistent Bash cwd and read/written file digests. */
 interface ClaudeToolSessionState {
@@ -89,8 +118,8 @@ function formatBashDescription(
 	let description = dedicatedLine === undefined ? baseDescription : baseDescription.replace(dedicatedLine, "")
 	if (platform === "darwin") {
 		description = description
-			.replace(BASH_INTRO_LINE, `${BASH_INTRO_LINE}${DARWIN_BASH_HEREDOC_PARAGRAPH}`)
-			.replace(BASH_OUTPUT_BULLET, `${DARWIN_BASH_CONTAINERS_BULLET}${BASH_OUTPUT_BULLET}`)
+			.replace(BASH_INTRO_LINE, `${BASH_INTRO_LINE}${BASH_PLATFORM.darwin.heredoc}`)
+			.replace(BASH_OUTPUT_BULLET, `${BASH_PLATFORM.darwin.containers}${BASH_OUTPUT_BULLET}`)
 	}
 	return description
 }
@@ -107,13 +136,10 @@ function getNativeClaudeTools(
 	model = "claude-opus-5-5",
 	platform: NodeJS.Platform = process.platform
 ): ClaudeToolDefinition[] {
-	cache.upstreamTools ??= z
-		.array(ClaudeToolDefinitionSchema)
-		.parse(JSON.parse(readFileSync(UPSTREAM_TOOLS_PATH, "utf8")))
 	const isBashFirst = getBashFirstSteer(model) !== undefined
 	const dedicatedLine = isBashFirst ? `\n${getBashFirstConfig().dedicated_tools}` : undefined
 	const selected: ClaudeToolDefinition[] = []
-	for (const tool of cache.upstreamTools) {
+	for (const tool of UPSTREAM_TOOLS) {
 		if (DEFAULT_NATIVE_TOOLS.has(tool.name)) {
 			const description =
 				tool.name === "Bash"
@@ -143,12 +169,7 @@ function truncateMiddle(text: string): string {
 }
 
 function withoutEmptyLines(text: string): string {
-	const lines = text.split("\n")
-	const start = lines.findIndex((line) => line.trim().length > 0)
-	if (start === -1) {
-		return ""
-	}
-	return lines.slice(start).join("\n").trimEnd()
+	return text.replace(/^(?:[ \t\r]*\n)+/u, "").trimEnd()
 }
 
 function resolvePath(env: HarnessToolEnvironment, rawPath: string): string {
@@ -180,30 +201,33 @@ function extractSentinelCwd(stdout: string, token: string): { stdout: string; re
 	}
 }
 
-function resolveBashTimeout(rawTimeout: unknown, forceBackground: boolean): number {
+function resolveBashTimeout(rawTimeout: number | undefined, forceBackground: boolean): number {
 	const fallback = forceBackground ? DEFAULT_BACKGROUND_TIMEOUT_MS : DEFAULT_BASH_TIMEOUT_MS
 	const maxTimeout = forceBackground ? MAX_BACKGROUND_TIMEOUT_MS : MAX_FOREGROUND_TIMEOUT_MS
-	if (typeof rawTimeout === "number" && rawTimeout > 0) {
+	if (rawTimeout !== undefined && Number.isFinite(rawTimeout) && rawTimeout > 0) {
 		return Math.min(rawTimeout, maxTimeout)
 	}
 	return fallback
 }
 
 async function runBash(input: Record<string, unknown>, deps: ClaudeToolExecDeps): Promise<ClaudeToolExecResult> {
-	const command = typeof input.command === "string" ? input.command : ""
-	if (command.trim().length === 0) {
+	const parsed = BashInputSchema.safeParse(input)
+	if (!parsed.success) {
 		return wrapToolUseError("Bash requires a non-empty command string")
 	}
-	const forceBackground = input.run_in_background === true
-	const timeoutMs = resolveBashTimeout(input.timeout, forceBackground)
+	const forceBackground = parsed.data.run_in_background === true
+	const timeoutMs = resolveBashTimeout(parsed.data.timeout, forceBackground)
 	const sentinelToken = forceBackground ? undefined : `__CANTOS_CWD_${randomBytes(6).toString("hex")}__`
-	const execCommand = sentinelToken === undefined ? command : wrapCommandWithCwdSentinel(command, sentinelToken)
+	const execCommand =
+		sentinelToken === undefined
+			? parsed.data.command
+			: wrapCommandWithCwdSentinel(parsed.data.command, sentinelToken)
 
+	// Foreground commands wait for env.exec (including its timeout) rather than racing yieldAfterMs.
 	const started = await deps.tasks.runWithYield(deps.env, execCommand, {
 		cwd: deps.session.cwd,
 		timeoutMs,
-		forceBackground,
-		yieldAfterMs: forceBackground ? undefined : timeoutMs
+		forceBackground
 	})
 	if (!started.completed) {
 		return { output: `Command moved to background as task ${started.taskId}.`, isError: false }
@@ -235,11 +259,11 @@ async function runBash(input: Record<string, unknown>, deps: ClaudeToolExecDeps)
 }
 
 async function runRead(input: Record<string, unknown>, deps: ClaudeToolExecDeps): Promise<ClaudeToolExecResult> {
-	const filePath = typeof input.file_path === "string" ? input.file_path : ""
-	if (filePath.length === 0) {
+	const parsed = ReadInputSchema.safeParse(input)
+	if (!parsed.success) {
 		return wrapToolUseError("Read requires file_path")
 	}
-	const resolved = resolvePath(deps.env, filePath)
+	const resolved = resolvePath(deps.env, parsed.data.file_path)
 	const content = await deps.env.readFile(resolved)
 	if (content.length === 0) {
 		deps.session.seenFiles.set(resolved, digestContent(content))
@@ -249,8 +273,8 @@ async function runRead(input: Record<string, unknown>, deps: ClaudeToolExecDeps)
 		}
 	}
 	const lines = content.split("\n")
-	const offset = typeof input.offset === "number" && input.offset >= 1 ? Math.floor(input.offset) : 1
-	const limit = typeof input.limit === "number" && input.limit >= 1 ? Math.floor(input.limit) : 2000
+	const offset = parsed.data.offset !== undefined && parsed.data.offset >= 1 ? Math.floor(parsed.data.offset) : 1
+	const limit = parsed.data.limit !== undefined && parsed.data.limit >= 1 ? Math.floor(parsed.data.limit) : 2000
 	if (offset > lines.length) {
 		return {
 			output: `<system-reminder>Warning: the file exists but is shorter than the provided offset (${offset}). The file has ${lines.length} lines.</system-reminder>`,
@@ -277,15 +301,14 @@ async function fileExists(env: HarnessToolEnvironment, resolved: string): Promis
 }
 
 async function runWrite(input: Record<string, unknown>, deps: ClaudeToolExecDeps): Promise<ClaudeToolExecResult> {
-	const filePath = typeof input.file_path === "string" ? input.file_path : ""
-	const content = typeof input.content === "string" ? input.content : undefined
-	if (filePath.length === 0 || content === undefined) {
+	const parsed = WriteInputSchema.safeParse(input)
+	if (!parsed.success) {
 		return wrapToolUseError("Write requires file_path and content")
 	}
-	const resolved = resolvePath(deps.env, filePath)
+	const resolved = resolvePath(deps.env, parsed.data.file_path)
 	const existed = await fileExists(deps.env, resolved)
-	await deps.env.writeFile(resolved, content)
-	deps.session.seenFiles.set(resolved, digestContent(content))
+	await deps.env.writeFile(resolved, parsed.data.content)
+	deps.session.seenFiles.set(resolved, digestContent(parsed.data.content))
 	const message = existed
 		? `The file ${resolved} has been updated successfully.${FILE_STATE_CURRENT_SUFFIX}`
 		: `File created successfully at: ${resolved}${FILE_STATE_CURRENT_SUFFIX}`
@@ -296,10 +319,6 @@ interface StringEditOptions {
 	oldString: string
 	newString: string
 	replaceAll: boolean
-}
-
-interface ParsedEditInput extends StringEditOptions {
-	filePath: string
 }
 
 function applyStringEdit(original: string, opts: StringEditOptions): { updated?: string; error?: string } {
@@ -326,29 +345,19 @@ function applyStringEdit(original: string, opts: StringEditOptions): { updated?:
 	return { updated }
 }
 
-function parseEditInput(input: Record<string, unknown>): ParsedEditInput | undefined {
-	if (typeof input.file_path !== "string" || input.file_path.length === 0) {
-		return undefined
-	}
-	if (typeof input.old_string !== "string" || typeof input.new_string !== "string") {
-		return undefined
-	}
-	return {
-		filePath: input.file_path,
-		oldString: input.old_string,
-		newString: input.new_string,
-		replaceAll: input.replace_all === true
-	}
-}
-
 async function runEdit(input: Record<string, unknown>, deps: ClaudeToolExecDeps): Promise<ClaudeToolExecResult> {
-	const parsed = parseEditInput(input)
-	if (parsed === undefined) {
+	const parsed = EditInputSchema.safeParse(input)
+	if (!parsed.success) {
 		return wrapToolUseError("Edit requires file_path, old_string, and new_string")
 	}
-	const resolved = resolvePath(deps.env, parsed.filePath)
+	const resolved = resolvePath(deps.env, parsed.data.file_path)
 	const original = await deps.env.readFile(resolved)
-	const edit = applyStringEdit(original, parsed)
+	const replaceAll = parsed.data.replace_all === true
+	const edit = applyStringEdit(original, {
+		oldString: parsed.data.old_string,
+		newString: parsed.data.new_string,
+		replaceAll
+	})
 	if (edit.updated === undefined) {
 		return wrapToolUseError(edit.error ?? `Error updating ${resolved}`)
 	}
@@ -358,10 +367,19 @@ async function runEdit(input: Record<string, unknown>, deps: ClaudeToolExecDeps)
 		deps.session.seenFiles.set(resolved, digestContent(edit.updated))
 	}
 	const suffix = isCurrent ? FILE_STATE_CURRENT_SUFFIX : ""
-	const message = parsed.replaceAll
+	const message = replaceAll
 		? `The file ${resolved} has been updated. All occurrences were successfully replaced.${suffix}`
 		: `The file ${resolved} has been updated successfully.${suffix}`
 	return { output: message, isError: false }
+}
+
+type ToolHandler = (input: Record<string, unknown>, deps: ClaudeToolExecDeps) => Promise<ClaudeToolExecResult>
+
+const TOOL_HANDLERS: Readonly<Record<string, ToolHandler>> = {
+	Bash: runBash,
+	Read: runRead,
+	Write: runWrite,
+	Edit: runEdit
 }
 
 /**
@@ -372,20 +390,12 @@ async function runEdit(input: Record<string, unknown>, deps: ClaudeToolExecDeps)
  * missing file feeds back to the model instead of aborting the response stream.
  */
 async function executeClaudeTool(call: ClaudeToolCallInput, deps: ClaudeToolExecDeps): Promise<ClaudeToolExecResult> {
-	try {
-		if (call.name === "Bash") {
-			return await runBash(call.input, deps)
-		}
-		if (call.name === "Read") {
-			return await runRead(call.input, deps)
-		}
-		if (call.name === "Write") {
-			return await runWrite(call.input, deps)
-		}
-		if (call.name === "Edit") {
-			return await runEdit(call.input, deps)
-		}
+	const handler = TOOL_HANDLERS[call.name]
+	if (handler === undefined) {
 		return wrapToolUseError(`unsupported Claude tool ${call.name}`)
+	}
+	try {
+		return await handler(call.input, deps)
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error)
 		return call.name === "Bash"

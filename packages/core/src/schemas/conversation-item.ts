@@ -40,6 +40,7 @@ const ConversationItemReasoning = z.object({
 	type: z.literal("reasoning"),
 	summary: z.string(),
 	signature: z.string().optional(),
+	redacted_data: z.string().optional(),
 	provider: ConversationItemProvider,
 	created_at: z.number().int()
 })

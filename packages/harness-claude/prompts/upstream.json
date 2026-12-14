@@ -45,15 +45,15 @@
   "artifacts": [
     {
       "path": "prompts/claude-code-system.json",
-      "sha256": "8ab2169f60eac1cd84111d0ec37627d27bb97e476d5e7b4e304c4fc7ee94b9ae"
-    },
-    {
-      "path": "prompts/model-systems.json",
-      "sha256": "51e38c93f1a7ecebf99b22e80e1a0d723aafb71f73fbfbe2573cb817593c747a"
+      "sha256": "a1dd7dbd0c7b7ab34dc9426e1b16bb1e69719a4e5d2fe8f4d310afd77cf576e2"
     },
     {
       "path": "prompts/bash-first.json",
       "sha256": "f62634af6a2c14563ed3728c812527212546cd6fb20e1fd1e5c345708195cbf4"
+    },
+    {
+      "path": "prompts/bash-platform.json",
+      "sha256": "dc75f78e53cec1eb149a7e4fb83cdb6edc96350ce71dc6864b8987491912b07b"
     },
     {
       "path": "tools/upstream.json",

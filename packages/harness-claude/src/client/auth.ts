@@ -114,7 +114,10 @@ async function requestClaudeOauthToken(
  *
  * @throws {Error} When the OAuth token endpoint returns a non-2xx status.
  */
-function completeClaudeSubscriptionLogin(opts: ClaudeSubscriptionLoginCompletion): Promise<ClaudeOauthTokenResult> {
+function completeClaudeSubscriptionLogin(
+	opts: ClaudeSubscriptionLoginCompletion,
+	fetchImpl: typeof fetch = fetch
+): Promise<ClaudeOauthTokenResult> {
 	return requestClaudeOauthToken(
 		{
 			grant_type: "authorization_code",
@@ -125,7 +128,7 @@ function completeClaudeSubscriptionLogin(opts: ClaudeSubscriptionLoginCompletion
 			code_verifier: opts.verifier
 		},
 		"Claude OAuth exchange failed",
-		fetch
+		fetchImpl
 	)
 }
 

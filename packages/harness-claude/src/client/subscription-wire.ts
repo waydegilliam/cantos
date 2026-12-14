@@ -45,27 +45,50 @@ function buildSubscriptionMetadata(sessionId: string, accountUuid?: string): { u
 	return { user_id: JSON.stringify(payload) }
 }
 
+function hoistTypeText(_key: string, value: unknown): unknown {
+	if (!isPlainRecord(value) || (!Object.hasOwn(value, "type") && !Object.hasOwn(value, "text"))) {
+		return value
+	}
+	const ordered: Record<string, unknown> = {}
+	if (Object.hasOwn(value, "type")) {
+		ordered.type = value.type
+	}
+	if (Object.hasOwn(value, "text")) {
+		ordered.text = value.text
+	}
+	for (const [key, entry] of Object.entries(value)) {
+		if (key !== "type" && key !== "text") {
+			ordered[key] = entry
+		}
+	}
+	return ordered
+}
+
 /**
- * Serializes a JSON value with `type` and `text` keys hoisted first.
+ * Serializes a JSON value with `type` and `text` keys hoisted first via native `JSON.stringify`.
  *
  * The `cch` XXH64 checksum is computed over the exact serialized wire string,
  * so key order must match Claude Code's serializer or subscription validation
  * will compute a different hash.
  */
 function canonicalStringify(value: unknown): string {
-	if (Array.isArray(value)) {
-		return `[${value.map((item) => canonicalStringify(item)).join(",")}]`
+	return JSON.stringify(value, hoistTypeText)
+}
+
+function extractFirstUserPromptText(messages: readonly ClaudeMessageLike[]): string {
+	const firstUser = messages.find((msg) => msg.role === "user")
+	if (firstUser === undefined) {
+		return ""
 	}
-	if (isPlainRecord(value)) {
-		const keys = Object.keys(value).filter((key) => value[key] !== undefined)
-		const ordered = [
-			...["type", "text"].filter((priority) => keys.includes(priority)),
-			...keys.filter((key) => key !== "type" && key !== "text")
-		]
-		const entries = ordered.map((key) => `${JSON.stringify(key)}:${canonicalStringify(value[key])}`)
-		return `{${entries.join(",")}}`
+	if (typeof firstUser.content === "string") {
+		return firstUser.content
 	}
-	return JSON.stringify(value)
+	const textBlocks = firstUser.content.filter(
+		(block): block is { type: "text"; text: string } => block.type === "text" && typeof block.text === "string"
+	)
+	// Skip auto-attached <system-reminder> blocks (e.g. # gitStatus) to match Claude Code's prompt fingerprint.
+	const userBlock = textBlocks.find((block) => !block.text.startsWith("<system-reminder>")) ?? textBlocks[0]
+	return userBlock?.text ?? ""
 }
 
 /**
@@ -76,26 +99,20 @@ function canonicalStringify(value: unknown): string {
  * Anthropic's subscription endpoint accepts OAuth-authenticated requests.
  */
 function encodeSubscriptionWireBody(
-	request: Record<string, unknown> & { system: readonly SystemBlock[] },
-	messages: readonly ClaudeMessageLike[],
+	request: Record<string, unknown> & {
+		system: readonly SystemBlock[]
+		messages: readonly ClaudeMessageLike[]
+	},
 	opts: { sessionId: string; accountUuid?: string }
 ): string {
-	const firstUser = messages.find((msg) => msg.role === "user")
-	let firstText = ""
-	if (typeof firstUser?.content === "string") {
-		firstText = firstUser.content
-	} else if (firstUser !== undefined) {
-		firstText =
-			firstUser.content.find((block) => block.type === "text" && typeof block.text === "string")?.text ?? ""
-	}
-	const selected = String.fromCodePoint(
-		...[4, 7, 20].map((idx) => (idx < firstText.length ? (firstText.codePointAt(idx) ?? 48) : 48))
-	)
+	const firstText = extractFirstUserPromptText(request.messages)
+	const selected = [4, 7, 20].map((idx) => firstText[idx] ?? "0").join("")
 	const fingerprint = hash("sha256", `59cf53e54c78${selected}${CLAUDE_CODE_VERSION}`, "hex").slice(0, 3)
 
 	const start = request.system[0]?.text === CLAUDE_IDENTITY ? 1 : 0
 	const filtered = request.system.slice(start).filter((block) => block.text.length > 0)
-	const billingText = `${BILLING_PREFIX} cc_version=${CLAUDE_CODE_VERSION}.${fingerprint}; cc_entrypoint=cli; ${CCH_PLACEHOLDER};`
+	const billingPrefix = ` cc_version=${CLAUDE_CODE_VERSION}.${fingerprint}; cc_entrypoint=cli; `
+	const billingText = `${BILLING_PREFIX}${billingPrefix}${CCH_PLACEHOLDER};`
 	const serialized = canonicalStringify({
 		...request,
 		system: [
@@ -103,22 +120,17 @@ function encodeSubscriptionWireBody(
 			{ type: "text", text: CLAUDE_IDENTITY, cache_control: { type: "ephemeral" as const } },
 			...filtered
 		],
-		messages,
 		stream: true,
 		metadata: buildSubscriptionMetadata(opts.sessionId, opts.accountUuid),
 		tools: request.tools ?? []
 	})
-	const markerIndex = serialized.indexOf(SYSTEM_MARKER)
-	if (markerIndex === -1) {
-		return serialized
-	}
-	const searchStart = markerIndex + SYSTEM_MARKER.length
-	const placeholderOffset = serialized.slice(searchStart, searchStart + 180).indexOf(CCH_PLACEHOLDER)
-	if (placeholderOffset === -1) {
+	const anchor = `${SYSTEM_MARKER}${billingPrefix}cch=`
+	const anchorIdx = serialized.indexOf(anchor)
+	if (anchorIdx === -1) {
 		return serialized
 	}
 	const checksum = (xxh64(Buffer.from(serialized, "utf8"), CCH_SEED) & CCH_MASK).toString(16).padStart(5, "0")
-	const patchStart = searchStart + placeholderOffset + 4
+	const patchStart = anchorIdx + anchor.length
 	return `${serialized.slice(0, patchStart)}${checksum}${serialized.slice(patchStart + 5)}`
 }
 
@@ -129,16 +141,12 @@ function encodeSubscriptionWireBody(
  * subscription payloads without altering JSON semantics.
  */
 function padForGzip(body: string): Uint8Array {
-	const length = randomInt(GZIP_PADDING_LENGTHS)
-	const rand = randomBytes(length)
-	const base = Buffer.from(body, "utf8")
-	const out = new Uint8Array(base.length + 1 + length)
-	out.set(base, 0)
-	out[base.length] = 0x20
-	for (let idx = 0; idx < length; idx += 1) {
-		out[base.length + 1 + idx] = ((rand[idx] ?? 0) & 1) === 0 ? 0x20 : 0x09
+	const rand = randomBytes(randomInt(GZIP_PADDING_LENGTHS))
+	let pad = " "
+	for (const byte of rand) {
+		pad += (byte & 1) === 0 ? " " : "\t"
 	}
-	return out
+	return Buffer.from(`${body}${pad}`, "utf8")
 }
 
 export {

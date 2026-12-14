@@ -3,8 +3,8 @@
 Emulated **Claude Code** TypeScript harness adapter implementing `@cantos/core`'s `HarnessAdapter` contract over
 `HarnessToolEnvironment`.
 
-- **Pinned upstream CLI:** `@anthropic-ai/claude-code@2.1.346` (`prompts/upstream.json`, `prompts/model-systems.json`,
-  `prompts/bash-first.json`, `tools/upstream.json`)
+- **Pinned upstream CLI:** `@anthropic-ai/claude-code@2.1.346` (`prompts/upstream.json`,
+  `prompts/claude-code-system.json`, `prompts/bash-first.json`, `prompts/bash-platform.json`, `tools/upstream.json`)
 - **Models:** `claude-opus-5-5` (default), `claude-fable-5-2`, `claude-sonnet-5-5`, `claude-haiku-5-5`
 - **Unified contract:** Consumes and emits Cantos Responses-API `ConversationItem[]` and `ResponseStreamEvent`s
   (including cross-provider history from Codex).
@@ -41,7 +41,7 @@ Emulated **Claude Code** TypeScript harness adapter implementing `@cantos/core`'
 | Multi-round tool loop                            | **Implemented**     | Up to `MAX_TOOL_ROUNDS = 48`, abortable via `AbortSignal`.                                                                                      |
 | Cross-provider history replay                    | **Implemented**     | `historyToClaudeMessages` translates Codex/unified items; preserves Claude `thinking.signature`.                                                |
 | Compaction                                       | **Not implemented** | Auto-compaction is not wired yet.                                                                                                               |
-| Live token streaming                             | **Buffered**        | `adapter.ts` currently buffers per-round deltas in `queuedEvents` and yields after each HTTP round finishes.                                    |
+| Live token streaming                             | **Implemented**     | Streams `output_text.delta` and `reasoning_summary_text.delta` live via `AsyncGenerator` as SSE chunks arrive.                                  |
 | Permissions / HITL approvals                     | **Not implemented** | Tools execute immediately inside `HarnessToolEnvironment` (bypass-permissions profile).                                                         |
 | MCP client                                       | **Not implemented** | Planned via minimal loopback `cantos-mcp` in Phase 2.                                                                                           |
 | Local `~/.claude` memory & `CLAUDE.md` discovery | **Not implemented** | Not wired yet.                                                                                                                                  |

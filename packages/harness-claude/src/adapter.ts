@@ -1,13 +1,16 @@
-import { resolveClaudeCredential } from "#/client/auth.ts"
+import { resolveClaudeCredential, type ResolvedClaudeAuth } from "#/client/auth.ts"
+import type { ClaudeStreamEvent } from "#/client/messages-stream.ts"
 import {
 	type ClaudeContentBlock,
 	type ClaudeEffort,
 	type ClaudeMessage,
-	type ClaudeStreamCallbacks,
+	type ClaudeMessageResult,
+	type ClaudeToolDefinition,
 	type ClaudeToolResultBlock,
 	type ClaudeToolUseBlock,
 	streamClaudeMessage
 } from "#/client/messages.ts"
+import type { SystemBlock } from "#/client/subscription-wire.ts"
 import {
 	buildClaudeEnvironmentMessage,
 	buildGitStatusReminder,
@@ -35,78 +38,13 @@ import {
 	type ResponseStreamEvent,
 	type ResponseUsage
 } from "@cantos/core"
-import {
-	addResponseUsage,
-	BackgroundTaskRegistry,
-	emitToolCallExecution,
-	formatResponseErrorEvent
-} from "@cantos/harness-runtime"
+import { addResponseUsage, BackgroundTaskRegistry, formatResponseErrorEvent } from "@cantos/harness-runtime"
 
 const MAX_TOOL_ROUNDS = 48
 const SILENT_TOOL_ROUND_NUDGE_INTERVAL = 5
 
 interface ClaudeHarnessAdapterOptions {
 	fetchImpl?: typeof fetch
-}
-
-function createStreamCallbacks(
-	queuedEvents: ResponseStreamEvent[],
-	provider: ConversationItemProvider
-): ClaudeStreamCallbacks {
-	const blockItems = new Map<number, ConversationItem>()
-	const startBlock = (idx: number, item: ConversationItem) => {
-		blockItems.set(idx, item)
-		queuedEvents.push({ type: "response.output_item.added", item })
-	}
-	return {
-		onTextStart: (idx) =>
-			startBlock(idx, {
-				id: `item_${randomUUID()}`,
-				type: "message",
-				role: "assistant",
-				content: [{ type: "output_text", text: "" }],
-				provider,
-				created_at: Date.now()
-			}),
-		onTextDelta: (idx, delta) => {
-			const item = blockItems.get(idx)
-			if (item !== undefined) {
-				queuedEvents.push({ type: "response.output_text.delta", item_id: item.id, delta })
-			}
-		},
-		onTextEnd: (idx, text) => {
-			const item = blockItems.get(idx)
-			if (item?.type === "message") {
-				queuedEvents.push({
-					type: "response.output_item.done",
-					item: { ...item, content: [{ type: "output_text", text }] }
-				})
-			}
-		},
-		onThinkingStart: (idx) =>
-			startBlock(idx, {
-				id: `item_${randomUUID()}`,
-				type: "reasoning",
-				summary: "",
-				provider,
-				created_at: Date.now()
-			}),
-		onThinkingDelta: (idx, delta) => {
-			const item = blockItems.get(idx)
-			if (item !== undefined) {
-				queuedEvents.push({ type: "response.reasoning_summary_text.delta", item_id: item.id, delta })
-			}
-		},
-		onThinkingEnd: (idx, summary, signature) => {
-			const item = blockItems.get(idx)
-			if (item?.type === "reasoning") {
-				queuedEvents.push({
-					type: "response.output_item.done",
-					item: { ...item, summary, ...(signature === undefined ? {} : { signature }) }
-				})
-			}
-		}
-	}
 }
 
 interface ClaudeRunState {
@@ -119,9 +57,9 @@ interface ClaudeRunState {
 }
 
 interface ClaudeSession {
-	auth: Awaited<ReturnType<typeof resolveClaudeCredential>>
-	system: ReturnType<typeof buildClaudeSystemBlocks>
-	tools: ReturnType<typeof getNativeClaudeTools>
+	auth: ResolvedClaudeAuth
+	system: readonly SystemBlock[]
+	tools: ClaudeToolDefinition[]
 	messages: ClaudeMessage[]
 	toolSession: ClaudeToolSessionState
 	effort: ClaudeEffort
@@ -129,9 +67,7 @@ interface ClaudeSession {
 }
 
 function resolveClaudeEffort(thinking: HarnessRunContext["thinking"]): ClaudeEffort {
-	return thinking === "low" || thinking === "medium" || thinking === "high" || thinking === "max"
-		? thinking
-		: "medium"
+	return thinking === undefined || thinking === "none" ? "medium" : thinking
 }
 
 function normalizeToolUseDefaults(blocks: readonly ClaudeContentBlock[]): ClaudeContentBlock[] {
@@ -180,25 +116,117 @@ function attachInitialContextMessages(messages: ClaudeMessage[], opts: InitialCo
 	messages.splice(firstUserIdx + 1, 0, envMessage)
 }
 
+function translateStreamEvent(
+	event: ClaudeStreamEvent,
+	blockItems: Map<number, ConversationItem>,
+	provider: ConversationItemProvider
+): ResponseStreamEvent[] {
+	if (event.type === "text_start") {
+		const item: ConversationItem = {
+			id: `item_${randomUUID()}`,
+			type: "message",
+			role: "assistant",
+			content: [{ type: "output_text", text: "" }],
+			provider,
+			created_at: Date.now()
+		}
+		blockItems.set(event.index, item)
+		return [{ type: "response.output_item.added", item }]
+	}
+	if (event.type === "text_delta") {
+		const item = blockItems.get(event.index)
+		return item === undefined ? [] : [{ type: "response.output_text.delta", item_id: item.id, delta: event.delta }]
+	}
+	if (event.type === "text_end") {
+		const item = blockItems.get(event.index)
+		return item?.type === "message"
+			? [
+					{
+						type: "response.output_item.done",
+						item: { ...item, content: [{ type: "output_text", text: event.text }] }
+					}
+				]
+			: []
+	}
+	if (event.type === "thinking_start") {
+		const item: ConversationItem = {
+			id: `item_${randomUUID()}`,
+			type: "reasoning",
+			summary: "",
+			provider,
+			created_at: Date.now()
+		}
+		blockItems.set(event.index, item)
+		return [{ type: "response.output_item.added", item }]
+	}
+	if (event.type === "thinking_delta") {
+		const item = blockItems.get(event.index)
+		return item === undefined
+			? []
+			: [{ type: "response.reasoning_summary_text.delta", item_id: item.id, delta: event.delta }]
+	}
+	if (event.type === "thinking_end") {
+		const item = blockItems.get(event.index)
+		return item?.type === "reasoning"
+			? [
+					{
+						type: "response.output_item.done",
+						item: {
+							...item,
+							summary: event.thinking,
+							...(event.signature === undefined ? {} : { signature: event.signature })
+						}
+					}
+				]
+			: []
+	}
+	const redactedItem: ConversationItem = {
+		id: `item_${randomUUID()}`,
+		type: "reasoning",
+		summary: "",
+		redacted_data: event.data,
+		provider,
+		created_at: Date.now()
+	}
+	return [
+		{ type: "response.output_item.added", item: redactedItem },
+		{ type: "response.output_item.done", item: redactedItem }
+	]
+}
+
+async function* emitClaudeStream(
+	stream: AsyncGenerator<ClaudeStreamEvent, ClaudeMessageResult>,
+	provider: ConversationItemProvider
+): AsyncGenerator<ResponseStreamEvent, ClaudeMessageResult> {
+	const blockItems = new Map<number, ConversationItem>()
+	for (;;) {
+		const step = await stream.next()
+		if (step.done === true) {
+			return step.value
+		}
+		yield* translateStreamEvent(step.value, blockItems, provider)
+	}
+}
+
 async function* runOneClaudeRound(
 	state: ClaudeRunState,
 	session: ClaudeSession
 ): AsyncGenerator<ResponseStreamEvent, boolean> {
-	const queuedEvents: ResponseStreamEvent[] = []
-	const response = await streamClaudeMessage({
-		auth: session.auth,
-		sessionId: state.run.conversationId,
-		model: state.model,
-		system: session.system,
-		messages: session.messages,
-		tools: session.tools,
-		effort: session.effort,
-		disableThinking: state.run.thinking === "none",
-		signal: state.run.abortSignal,
-		fetchImpl: state.fetchImpl,
-		callbacks: createStreamCallbacks(queuedEvents, state.provider)
-	})
-	yield* queuedEvents
+	const response = yield* emitClaudeStream(
+		streamClaudeMessage({
+			auth: session.auth,
+			sessionId: state.run.conversationId,
+			model: state.model,
+			system: session.system,
+			messages: session.messages,
+			tools: session.tools,
+			effort: session.effort,
+			disableThinking: state.run.thinking === "none",
+			signal: state.run.abortSignal,
+			fetchImpl: state.fetchImpl
+		}),
+		state.provider
+	)
 	addResponseUsage(state.totalUsage, response.usage)
 	const normalizedContent = normalizeToolUseDefaults(response.content)
 	session.messages.push({ role: "assistant", content: normalizedContent })
@@ -211,17 +239,40 @@ async function* runOneClaudeRound(
 	const hasVisibleText = normalizedContent.some((block) => block.type === "text" && block.text.trim().length > 0)
 	session.silentToolRounds = hasVisibleText ? 0 : session.silentToolRounds + 1
 
+	// Emit all function_call items from this assistant turn before any function_call_output
+	// So persisted history preserves Anthropic's single-assistant-message boundary across turns.
+	for (const call of toolUses) {
+		const callItem: ConversationItem = {
+			id: `item_${randomUUID()}`,
+			type: "function_call",
+			call_id: call.id,
+			name: call.name,
+			arguments: JSON.stringify(call.input),
+			provider: state.provider,
+			created_at: Date.now()
+		}
+		yield { type: "response.output_item.added", item: callItem }
+		yield { type: "response.output_item.done", item: callItem }
+	}
+
 	const resultBlocks: ClaudeToolResultBlock[] = []
 	for (const call of toolUses) {
-		const result = yield* emitToolCallExecution(
-			{ callId: call.id, name: call.name, arguments: JSON.stringify(call.input) },
-			state.provider,
-			() =>
-				executeClaudeTool(
-					{ name: call.name, input: call.input },
-					{ env: state.run.virtualEnv, tasks: state.tasks, session: session.toolSession }
-				)
+		const startedAt = Date.now()
+		const result = await executeClaudeTool(
+			{ name: call.name, input: call.input },
+			{ env: state.run.virtualEnv, tasks: state.tasks, session: session.toolSession }
 		)
+		const outputItem: ConversationItem = {
+			id: `item_${randomUUID()}`,
+			type: "function_call_output",
+			call_id: call.id,
+			output: result.output,
+			is_error: result.isError,
+			duration_ms: Date.now() - startedAt,
+			created_at: Date.now()
+		}
+		yield { type: "response.output_item.added", item: outputItem }
+		yield { type: "response.output_item.done", item: outputItem }
 		resultBlocks.push(buildToolResultBlock(call, result))
 	}
 	session.messages.push({ role: "user", content: resultBlocks })
@@ -314,8 +365,8 @@ async function* streamClaudeResponse(
  * Creates a `HarnessAdapter` emulating Claude Code over Responses-API events.
  *
  * Bridges Cantos's provider-agnostic `ConversationItem` stream to Anthropic's
- * Messages API (both API-key and subscription OAuth modes), executing native
- * tool rounds against `HarnessRunContext.virtualEnv` until completion or cap.
+ * Messages API (both API-key and subscription OAuth modes), streaming live text
+ * and thinking deltas while executing native tool rounds against `virtualEnv`.
  */
 function createClaudeHarnessAdapter(options: ClaudeHarnessAdapterOptions = {}): HarnessAdapter {
 	const deps = {

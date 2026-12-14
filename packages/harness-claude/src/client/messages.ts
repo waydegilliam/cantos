@@ -1,5 +1,5 @@
 import type { ResolvedClaudeAuth } from "#/client/auth.ts"
-import { consumeClaudeSseStream } from "#/client/messages-stream.ts"
+import { type ClaudeStreamEvent, consumeClaudeSseStream } from "#/client/messages-stream.ts"
 import {
 	buildSubscriptionMetadata,
 	encodeSubscriptionWireBody,
@@ -7,13 +7,13 @@ import {
 	type SystemBlock
 } from "#/client/subscription-wire.ts"
 
-import type { ResponseUsage } from "@cantos/core"
+import type { ModelThinkingLevel, ResponseUsage } from "@cantos/core"
 import { compressGzip, fetchWithRetry } from "@cantos/harness-runtime"
 
 const DEFAULT_MAX_TOKENS = 128_000
 const GZIP_MIN_BODY_BYTES = 4096
 
-type ClaudeEffort = "low" | "medium" | "high" | "max"
+type ClaudeEffort = Exclude<ModelThinkingLevel, "none">
 
 interface CacheControlMarker {
 	type: "ephemeral"
@@ -31,6 +31,11 @@ interface ClaudeThinkingBlock {
 	signature?: string
 }
 
+interface ClaudeRedactedThinkingBlock {
+	type: "redacted_thinking"
+	data: string
+}
+
 interface ClaudeToolUseBlock {
 	type: "tool_use"
 	id: string
@@ -46,7 +51,12 @@ interface ClaudeToolResultBlock {
 	cache_control?: CacheControlMarker
 }
 
-type ClaudeContentBlock = ClaudeTextBlock | ClaudeThinkingBlock | ClaudeToolUseBlock | ClaudeToolResultBlock
+type ClaudeContentBlock =
+	| ClaudeTextBlock
+	| ClaudeThinkingBlock
+	| ClaudeRedactedThinkingBlock
+	| ClaudeToolUseBlock
+	| ClaudeToolResultBlock
 
 interface ClaudeMessage {
 	role: "user" | "assistant" | "system"
@@ -58,15 +68,6 @@ interface ClaudeToolDefinition {
 	name: string
 	description: string
 	input_schema: Record<string, unknown>
-}
-
-interface ClaudeStreamCallbacks {
-	onTextStart?: (index: number) => void
-	onTextDelta?: (index: number, text: string) => void
-	onTextEnd?: (index: number, fullText: string) => void
-	onThinkingStart?: (index: number) => void
-	onThinkingDelta?: (index: number, text: string) => void
-	onThinkingEnd?: (index: number, fullThinking: string, signature?: string) => void
 }
 
 interface ClaudeMessageResult {
@@ -85,28 +86,29 @@ interface SendClaudeMessageOptions {
 	disableThinking?: boolean
 	signal?: AbortSignal
 	fetchImpl?: typeof fetch
-	callbacks?: ClaudeStreamCallbacks
+}
+
+function isCacheableBlock(block: ClaudeContentBlock): block is ClaudeTextBlock | ClaudeToolResultBlock {
+	return block.type === "tool_result" || (block.type === "text" && block.text.length > 0)
 }
 
 function withTrailingCacheControl(messages: readonly ClaudeMessage[]): ClaudeMessage[] {
-	if (messages.length === 0) {
-		return []
+	for (let msgIdx = messages.length - 1; msgIdx >= 0; msgIdx -= 1) {
+		const message = messages[msgIdx]
+		if (message !== undefined) {
+			for (let blockIdx = message.content.length - 1; blockIdx >= 0; blockIdx -= 1) {
+				const block = message.content[blockIdx]
+				if (block !== undefined && isCacheableBlock(block)) {
+					const out = [...messages]
+					const updatedBlocks = [...message.content]
+					updatedBlocks[blockIdx] = { ...block, cache_control: { type: "ephemeral" } }
+					out[msgIdx] = { ...message, content: updatedBlocks }
+					return out
+				}
+			}
+		}
 	}
-	const out = [...messages]
-	const lastIdx = out.length - 1
-	const last = out[lastIdx]
-	if (last === undefined || last.content.length === 0) {
-		return out
-	}
-	const lastBlockIdx = last.content.length - 1
-	const lastBlock = last.content[lastBlockIdx]
-	if (lastBlock === undefined || (lastBlock.type !== "text" && lastBlock.type !== "tool_result")) {
-		return out
-	}
-	const updatedBlocks = [...last.content]
-	updatedBlocks[lastBlockIdx] = { ...lastBlock, cache_control: { type: "ephemeral" } }
-	out[lastIdx] = { ...last, content: updatedBlocks }
-	return out
+	return [...messages]
 }
 
 function buildRequestBody(options: SendClaudeMessageOptions): {
@@ -114,7 +116,10 @@ function buildRequestBody(options: SendClaudeMessageOptions): {
 	extraHeaders: Record<string, string>
 } {
 	const wireMessages = withTrailingCacheControl(options.messages)
-	const payload: Record<string, unknown> & { system: readonly SystemBlock[] } = {
+	const payload: Record<string, unknown> & {
+		system: readonly SystemBlock[]
+		messages: readonly ClaudeMessage[]
+	} = {
 		model: options.model,
 		max_tokens: DEFAULT_MAX_TOKENS,
 		system: options.system,
@@ -128,7 +133,7 @@ function buildRequestBody(options: SendClaudeMessageOptions): {
 		payload.thinking = { type: "adaptive", display: "omitted" }
 	}
 	if (options.auth.mode === "subscription") {
-		const wireBody = encodeSubscriptionWireBody(payload, wireMessages, {
+		const wireBody = encodeSubscriptionWireBody(payload, {
 			sessionId: options.sessionId,
 			accountUuid: options.auth.accountUuid
 		})
@@ -142,15 +147,18 @@ function buildRequestBody(options: SendClaudeMessageOptions): {
 }
 
 /**
- * Sends a streaming Messages API request and decodes SSE events into blocks.
+ * Sends a streaming Messages API request, yielding live SSE stream events and
+ * returning the assembled assistant content blocks and usage.
  *
  * Applies subscription wire encoding (`cch` checksum + random whitespace gzip
  * padding above 4 KiB) when authenticated via OAuth so requests match Claude
  * Code's wire format and avoid subscription-endpoint rejections.
  *
- * @throws {Error} When the response has no readable body or retries are exhausted.
+ * @throws {Error} When the response has no readable body, the stream ends prematurely, or retries are exhausted.
  */
-async function streamClaudeMessage(options: SendClaudeMessageOptions): Promise<ClaudeMessageResult> {
+async function* streamClaudeMessage(
+	options: SendClaudeMessageOptions
+): AsyncGenerator<ClaudeStreamEvent, ClaudeMessageResult> {
 	const { body, extraHeaders } = buildRequestBody(options)
 	const response = await fetchWithRetry({
 		url: options.auth.endpoint,
@@ -166,8 +174,7 @@ async function streamClaudeMessage(options: SendClaudeMessageOptions): Promise<C
 		signal: options.signal,
 		getRetryAfterMs(headers) {
 			const raw = headers.get("retry-after-ms")?.trim()
-			const parsed = raw !== undefined && raw.length > 0 ? Number(raw) : Number.NaN
-			return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : undefined
+			return raw !== undefined && raw.length > 0 ? Math.round(Number(raw)) : undefined
 		},
 		shouldRetry(res) {
 			const shouldRetry = res.headers.get("x-should-retry")
@@ -181,16 +188,15 @@ async function streamClaudeMessage(options: SendClaudeMessageOptions): Promise<C
 	if (response.body === null) {
 		throw new Error("Claude Messages response did not contain a readable stream body")
 	}
-	return consumeClaudeSseStream(response.body, { signal: options.signal, callbacks: options.callbacks })
+	return yield* consumeClaudeSseStream(response.body, options.signal)
 }
 
-export { streamClaudeMessage }
+export { streamClaudeMessage, withTrailingCacheControl }
 export type {
 	ClaudeContentBlock,
 	ClaudeEffort,
 	ClaudeMessage,
 	ClaudeMessageResult,
-	ClaudeStreamCallbacks,
 	ClaudeToolDefinition,
 	ClaudeToolResultBlock,
 	ClaudeToolUseBlock

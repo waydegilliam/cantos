@@ -11,6 +11,8 @@ const USER_UPDATE_NUDGE =
 	"The user hasn't heard from you in a while. As you continue, keep them updated when there's something to tell — a finding, a change of plan."
 const GIT_STATUS_LIMIT = 2000
 const TOTAL_TOKENS_REMINDER = "<total_tokens>15000000 tokens left</total_tokens>"
+const ORIGIN_REFS_QUERY =
+	"git for-each-ref --format='%(refname) %(symref)' refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master"
 
 const MODEL_DESCRIPTIONS: Readonly<Record<string, { name: string; cutoff: string; totalTokensReminder?: boolean }>> = {
 	"claude-opus-5-5": { name: "Opus 5.5", cutoff: "June 2026" },
@@ -84,18 +86,26 @@ async function runGitQuery(env: HarnessToolEnvironment, command: string): Promis
 	}
 }
 
-async function resolveMainBranch(env: HarnessToolEnvironment, symbolicHead: string | undefined): Promise<string> {
-	const prefix = "refs/remotes/origin/"
-	if (symbolicHead?.startsWith(prefix) === true) {
-		return symbolicHead.slice(prefix.length)
+function parseMainBranch(refsOutput: string | undefined): string {
+	if (refsOutput === undefined || refsOutput.length === 0) {
+		return "main"
 	}
-	for (const candidate of ["main", "master"]) {
-		const ref = await runGitQuery(env, `git rev-parse --verify --quiet refs/remotes/origin/${candidate}`)
-		if (ref !== undefined) {
-			return candidate
+	const refs = new Set<string>()
+	const headPrefix = "refs/remotes/origin/HEAD refs/remotes/origin/"
+	for (const line of refsOutput.split("\n")) {
+		const trimmed = line.trim()
+		if (trimmed.startsWith(headPrefix)) {
+			return trimmed.slice(headPrefix.length)
+		}
+		const [refName] = trimmed.split(" ")
+		if (refName !== undefined) {
+			refs.add(refName)
 		}
 	}
-	return "main"
+	if (refs.has("refs/remotes/origin/main")) {
+		return "main"
+	}
+	return refs.has("refs/remotes/origin/master") ? "master" : "main"
 }
 
 function formatGitStatusBody(rawStatus: string): string {
@@ -120,9 +130,9 @@ async function buildGitStatusReminder(env: HarnessToolEnvironment): Promise<GitS
 	if (inside !== "true") {
 		return { isGitRepo: false }
 	}
-	const [branch, symbolicHead, rawStatus, log, user] = await Promise.all([
+	const [branch, originRefs, rawStatus, log, user] = await Promise.all([
 		runGitQuery(env, "git rev-parse --abbrev-ref HEAD"),
-		runGitQuery(env, "git symbolic-ref refs/remotes/origin/HEAD"),
+		runGitQuery(env, ORIGIN_REFS_QUERY),
 		runGitQuery(env, "git --no-optional-locks status --short"),
 		runGitQuery(env, "git --no-optional-locks log --oneline -n 5"),
 		runGitQuery(env, "git config user.name")
@@ -130,7 +140,7 @@ async function buildGitStatusReminder(env: HarnessToolEnvironment): Promise<GitS
 	if (branch === undefined || rawStatus === undefined || log === undefined) {
 		return { isGitRepo: true }
 	}
-	const mainBranch = await resolveMainBranch(env, symbolicHead)
+	const mainBranch = parseMainBranch(originRefs)
 	const userLine = user !== undefined && user.length > 0 ? `Git user: ${user}\n\n` : ""
 	const status = formatGitStatusBody(rawStatus)
 	const reminder = [
