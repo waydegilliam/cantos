@@ -1,0 +1,11 @@
+[tasks.dev]
+description = "Run the web UI dev server"
+run = "pnpm exec vite dev"
+
+[tasks.build]
+description = "Build the web UI"
+run = "pnpm exec vite build"
+
+[tasks.preview]
+description = "Preview the built web UI"
+run = "pnpm exec vite preview"

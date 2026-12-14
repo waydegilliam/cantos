@@ -82,8 +82,8 @@ mise exec --fresh-env --cd "${primary#worktree }" -- docker compose up -d --wait
 '''
 
 [tasks.dev]
-description = "Start Postgres and the singleplayer server"
-run = [{ task = "docker:up" }, { task = "//server:dev" }]
+description = "Start Postgres, server, and web UI"
+run = [{ task = "docker:up" }, { tasks = ["//server:dev", "//web:dev"] }]
 
 [tasks."postgres:migrate"]
 description = "Apply Drizzle migrations to Postgres"
