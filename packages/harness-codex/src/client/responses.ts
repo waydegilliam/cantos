@@ -157,5 +157,5 @@ async function streamCodexResponse(options: SendCodexResponseOptions): Promise<C
 	return acc.result(response.headers.get(TURN_STATE_HEADER) ?? undefined)
 }
 
-export { streamCodexResponse }
+export { CODEX_CLI_VERSION, streamCodexResponse }
 export type { CodexInputItem, CodexResponseResult, CodexStreamCallbacks, CodexToolCall, CodexToolDef }

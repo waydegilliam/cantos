@@ -3,7 +3,8 @@
 Emulated **OpenAI Codex CLI** TypeScript harness adapter implementing `@cantos/core`'s `HarnessAdapter` contract over
 `HarnessToolEnvironment`.
 
-- **Pinned upstream CLI:** `codex-cli 0.169.0` (`prompts/upstream.json`, `tools/apply_patch.lark`)
+- **Pinned upstream CLI:** `codex-cli 0.169.0` (`prompts/upstream.json`, `tools/apply_patch.lark`,
+  `upstream/requests.json`)
 - **Default model:** `gpt-6.2-sol`
 - **Unified contract:** Consumes and emits Cantos Responses-API `ConversationItem[]` and `ResponseStreamEvent`s
   (including cross-provider history from Claude).
@@ -45,3 +46,23 @@ Emulated **OpenAI Codex CLI** TypeScript harness adapter implementing `@cantos/c
 | Live token streaming          | **Buffered**        | `adapter.ts` currently buffers per-round deltas in `queuedEvents` and yields after each HTTP round finishes.                                        |
 | Permissions / HITL approvals  | **Not implemented** | Tools execute immediately inside `HarnessToolEnvironment`.                                                                                          |
 | MCP client                    | **Not implemented** | Planned via minimal loopback `cantos-mcp` in Phase 2.                                                                                               |
+
+## Upstream Request Parity
+
+Every wire-level divergence from real `codex-cli 0.169.0` is tracked in
+[`upstream/differences.json`](upstream/differences.json) and enforced bidirectionally in
+[`tests/request-parity.test.ts`](tests/request-parity.test.ts):
+
+- Any **undocumented** header, parameter, instructions, tool-schema, or input difference fails `pnpm test`.
+- Any **stale** entry in `upstream/differences.json` that no longer differs also fails `pnpm test`.
+
+```bash
+# Offline request parity tests (zero network, no CLI or credentials needed)
+mise run //packages/harness-codex:upstream:request-parity
+
+# Live drift check against the Mise-pinned `codex` binary (uses localhost stub + dummy key)
+mise run //packages/harness-codex:upstream:request-parity:live
+
+# Refresh upstream/requests.json after bumping `codex` in packages/harness-codex/mise.toml
+mise run //packages/harness-codex:upstream:capture
+```
