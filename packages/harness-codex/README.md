@@ -53,16 +53,19 @@ Every wire-level divergence from real `codex-cli 0.169.0` is tracked in
 [`upstream/differences.json`](upstream/differences.json) and enforced bidirectionally in
 [`tests/request-parity.test.ts`](tests/request-parity.test.ts):
 
-- Any **undocumented** header, parameter, instructions, tool-schema, or input difference fails `pnpm test`.
+- Any **undocumented** header, parameter, instructions, tool-schema, or input difference fails `pnpm test` (which CI
+  runs offline on every PR and push via `mise run test:vitest`).
 - Any **stale** entry in `upstream/differences.json` that no longer differs also fails `pnpm test`.
+- Live CLI capture and verification commands run **locally** when bumping `codex` in [`mise.toml`](mise.toml) or
+  refreshing fixtures.
 
 ```bash
-# Offline request parity tests (zero network, no CLI or credentials needed)
+# Offline request parity tests (runs in CI via `pnpm test`; zero network, no CLI or credentials needed)
 mise run //packages/harness-codex:upstream:request-parity
 
-# Live drift check against the Mise-pinned `codex` binary (uses localhost stub + dummy key)
+# Local live drift check against the Mise-pinned `codex` binary (uses localhost stub + dummy key)
 mise run //packages/harness-codex:upstream:request-parity:live
 
-# Refresh upstream/requests.json after bumping `codex` in packages/harness-codex/mise.toml
+# Local refresh of upstream/requests.json after bumping `codex` in packages/harness-codex/mise.toml
 mise run //packages/harness-codex:upstream:capture
 ```

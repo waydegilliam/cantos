@@ -106,6 +106,14 @@ function writeCodexRoundTwo(res: ServerResponse): void {
 	])
 }
 
+function isCodexResponsesRequest(method: string | undefined, rawUrl: string | undefined): boolean {
+	if (method !== "POST") {
+		return false
+	}
+	const { pathname } = new URL(rawUrl ?? "/", "http://127.0.0.1")
+	return pathname === "/v1/responses" || pathname === "/responses"
+}
+
 /**
  * Captures a deterministic 2-round `apply_patch` tool turn from the pinned `codex` CLI.
  *
@@ -119,8 +127,7 @@ function captureCodexUpstreamRequests(): Promise<UpstreamRequestFixture> {
 			writeFileSync(join(workspaceDir, "app.ts"), "export const x = 1\n", "utf8")
 			const captured: CapturedHttpRequest[] = []
 			const { server, port } = await listenLocal(async (req, res) => {
-				const { pathname } = new URL(req.url ?? "/", "http://127.0.0.1")
-				if (req.method === "POST" && (pathname === "/v1/responses" || pathname === "/responses")) {
+				if (isCodexResponsesRequest(req.method, req.url)) {
 					captured.push(
 						await recordCapturedRequest(req, captured.length + 1, { cwd: workspaceDir, configDir })
 					)
