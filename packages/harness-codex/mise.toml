@@ -1,0 +1,15 @@
+[tools]
+codex = "0.169.0"
+
+[tasks."upstream:request-parity"]
+description = "Run offline Codex CLI request parity tests"
+run = "pnpm exec vitest run --config ../../.config/vitest/vitest.config.ts --project harness-codex tests/request-parity.test.ts"
+
+[tasks."upstream:request-parity:live"]
+description = "Run live Codex CLI request parity tests against the Mise-pinned codex CLI"
+env = { CANTOS_LIVE_UPSTREAM = "1" }
+run = "pnpm exec vitest run --config ../../.config/vitest/vitest.config.ts --project harness-codex tests/request-parity.test.ts"
+
+[tasks."upstream:capture"]
+description = "Re-capture upstream/requests.json from the Mise-pinned codex CLI"
+run = "node ../../scripts/upstream/capture-codex.ts"
