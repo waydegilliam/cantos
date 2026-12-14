@@ -1,0 +1,28 @@
+[tools]
+claude = "2.1.346"
+
+[tasks."upstream:request-parity"]
+description = "Run offline Claude Code request parity tests"
+dir = "{{config_root}}"
+run = "pnpm exec vitest run --config ../../.config/vitest/vitest.config.ts --project harness-claude tests/request-parity.test.ts"
+
+[tasks."upstream:request-parity:live"]
+description = "Run live Claude Code request parity and artifact verification tests against the Mise-pinned claude CLI"
+dir = "{{config_root}}"
+env = { CANTOS_LIVE_UPSTREAM = "1" }
+run = "mise exec -- pnpm exec vitest run --config ../../.config/vitest/vitest.config.ts --project harness-claude tests/request-parity.test.ts"
+
+[tasks."upstream:capture"]
+description = "Re-capture upstream/requests.json from the Mise-pinned claude CLI"
+dir = "{{config_root}}"
+run = "mise exec -- node ../../scripts/upstream/capture-claude.ts"
+
+[tasks."upstream:verify"]
+description = "Verify vendored prompts, bash-first steering, and tool schemas against the Mise-pinned claude CLI"
+dir = "{{config_root}}"
+run = "mise exec -- node ../../scripts/upstream/verify-claude-upstream.ts"
+
+[tasks."upstream:refresh-artifacts"]
+description = "Refresh vendored prompts, bash-first steering, and tool schemas from the Mise-pinned claude CLI"
+dir = "{{config_root}}"
+run = "mise exec -- node ../../scripts/upstream/verify-claude-upstream.ts --write"

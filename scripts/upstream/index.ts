@@ -7,8 +7,21 @@ export {
 	runCaptureScript,
 	runCli,
 	runWithCaptureDirs,
-	writeSseResponse,
-	type UpstreamRequestFixture
+	type UpstreamRequestFixture,
+	writeSseResponse
 } from "./capture.ts"
 export { assertRequestParity, diffCapturedRequests, type RequestParityDiff } from "./diff.ts"
-export { decodeJsonRequestBody, normalizeCapturedRequest, type CapturedHttpRequest } from "./normalize.ts"
+export {
+	assertFactParity,
+	diffParityFacts,
+	type DocumentedFactDifference,
+	extractRequestFacts,
+	type FactParityDiff
+} from "./facts.ts"
+export {
+	type CapturedHttpRequest,
+	decodeJsonRequestBody,
+	isPlainRecord,
+	normalizeCapturedRequest,
+	type NormalizeRequestOptions
+} from "./normalize.ts"

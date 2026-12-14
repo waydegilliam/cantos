@@ -4,7 +4,8 @@ Emulated **Claude Code** TypeScript harness adapter implementing `@cantos/core`'
 `HarnessToolEnvironment`.
 
 - **Pinned upstream CLI:** `@anthropic-ai/claude-code@2.1.346` (`prompts/upstream.json`,
-  `prompts/claude-code-system.json`, `prompts/bash-first.json`, `prompts/bash-platform.json`, `tools/upstream.json`)
+  `prompts/claude-code-system.json`, `prompts/bash-first.json`, `prompts/bash-platform.json`, `tools/upstream.json`,
+  `upstream/requests.json`)
 - **Models:** `claude-opus-5-5` (default), `claude-fable-5-2`, `claude-sonnet-5-5`, `claude-haiku-5-5`
 - **Unified contract:** Consumes and emits Cantos Responses-API `ConversationItem[]` and `ResponseStreamEvent`s
   (including cross-provider history from Codex).
@@ -45,3 +46,27 @@ Emulated **Claude Code** TypeScript harness adapter implementing `@cantos/core`'
 | Permissions / HITL approvals                     | **Not implemented** | Tools execute immediately inside `HarnessToolEnvironment` (bypass-permissions profile).                                                         |
 | MCP client                                       | **Not implemented** | Planned via minimal loopback `cantos-mcp` in Phase 2.                                                                                           |
 | Local `~/.claude` memory & `CLAUDE.md` discovery | **Not implemented** | Not wired yet.                                                                                                                                  |
+
+## Upstream Request Parity
+
+Every wire-level divergence from real `claude` `2.1.346` is tracked in
+[`upstream/differences.json`](upstream/differences.json) (value-pinned with `{ reason, upstream, emulated }`) and
+enforced bidirectionally in [`tests/request-parity.test.ts`](tests/request-parity.test.ts):
+
+- Any **undocumented**, **changed**, or **stale** header, parameter, system-block, tool-schema, cache-marker, or message
+  difference fails `pnpm test` (which CI runs offline on every PR and push via `mise run test:vitest`).
+- Live CLI capture and verification commands run **locally** when bumping `claude` in [`mise.toml`](mise.toml) or
+  refreshing fixtures and vendored artifacts.
+
+```bash
+# Offline request parity tests (runs in CI via `pnpm test`; zero network, no CLI or credentials needed)
+mise run //packages/harness-claude:upstream:request-parity
+
+# Local live end-to-end parity & artifact check against the Mise-pinned `claude` binary (localhost stub + dummy key)
+mise run //packages/harness-claude:upstream:request-parity:live
+mise run //packages/harness-claude:upstream:verify
+
+# Local capture & refresh after bumping `claude` in packages/harness-claude/mise.toml
+mise run //packages/harness-claude:upstream:capture
+mise run //packages/harness-claude:upstream:refresh-artifacts
+```

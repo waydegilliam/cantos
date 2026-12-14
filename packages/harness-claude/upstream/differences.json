@@ -1,0 +1,282 @@
+{
+	"claude-fable-5-2: header:x-stainless-arch": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "<arch>",
+		"emulated": "<absent>"
+	},
+	"claude-fable-5-2: header:x-stainless-lang": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "js",
+		"emulated": "<absent>"
+	},
+	"claude-fable-5-2: header:x-stainless-os": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "<os>",
+		"emulated": "<absent>"
+	},
+	"claude-fable-5-2: header:x-stainless-package-version": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "0.128.0",
+		"emulated": "<absent>"
+	},
+	"claude-fable-5-2: header:x-stainless-retry-count": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "0",
+		"emulated": "<absent>"
+	},
+	"claude-fable-5-2: header:x-stainless-runtime": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "node",
+		"emulated": "<absent>"
+	},
+	"claude-fable-5-2: header:x-stainless-runtime-version": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "<runtime-version>",
+		"emulated": "<absent>"
+	},
+	"claude-fable-5-2: header:x-stainless-timeout": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "600",
+		"emulated": "<absent>"
+	},
+	"claude-fable-5-2: m0.user[1].text": {
+		"reason": "Cantos intentionally omits Claude Code's Co-Authored-By / Generated-with-Claude-Code git commit and PR attribution <system-reminder>, so the user prompt sits at block index 1 instead of index 2.",
+		"upstream": "a8c243b86d46 (582 chars)",
+		"emulated": "prompt"
+	},
+	"claude-fable-5-2: m0.user[2].text": {
+		"reason": "Cantos intentionally omits Claude Code's git/PR attribution <system-reminder>, so turn-1 user message has 2 blocks (# gitStatus + prompt) instead of 3.",
+		"upstream": "prompt",
+		"emulated": "<absent>"
+	},
+	"claude-fable-5-2: metadata.user_id.cc_entrypoint": {
+		"reason": "Claude Code headless -p invocations add cc_entrypoint=sdk-cli inside metadata.user_id; Cantos emits the 3-field { device_id, account_uuid, session_id } payload.",
+		"upstream": "present",
+		"emulated": "<absent>"
+	},
+	"claude-fable-5-2: system:billing-header": {
+		"reason": "Cantos emits x-anthropic-billing-header (with xxh64 cch checksum) exclusively in subscription OAuth mode, which is verified separately by the OAuth wire parity test.",
+		"upstream": "x-anthropic-billing-header: cc_version=2.1.346.<hash>; cc_entrypoint=sdk-cli;",
+		"emulated": "<absent>"
+	},
+	"claude-fable-5-2: tool:DeferredToolPlaceholder": {
+		"reason": "Claude Code injects DeferredToolPlaceholder when tool-search/deferred loading is active; Cantos serves its 4 native Tier-1 tools eagerly.",
+		"upstream": "5af67ac286cf",
+		"emulated": "<absent>"
+	},
+	"claude-fable-5-2: tools": {
+		"reason": "Claude Code appends DeferredToolPlaceholder to the 4 native tools; Cantos sends the exact 4 Tier-1 native tools (Bash, Edit, Read, Write) in catalog order.",
+		"upstream": "Bash,Edit,Read,DeferredToolPlaceholder,Write",
+		"emulated": "Bash,Edit,Read,Write"
+	},
+	"claude-haiku-5-5: header:x-stainless-arch": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "<arch>",
+		"emulated": "<absent>"
+	},
+	"claude-haiku-5-5: header:x-stainless-lang": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "js",
+		"emulated": "<absent>"
+	},
+	"claude-haiku-5-5: header:x-stainless-os": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "<os>",
+		"emulated": "<absent>"
+	},
+	"claude-haiku-5-5: header:x-stainless-package-version": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "0.128.0",
+		"emulated": "<absent>"
+	},
+	"claude-haiku-5-5: header:x-stainless-retry-count": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "0",
+		"emulated": "<absent>"
+	},
+	"claude-haiku-5-5: header:x-stainless-runtime": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "node",
+		"emulated": "<absent>"
+	},
+	"claude-haiku-5-5: header:x-stainless-runtime-version": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "<runtime-version>",
+		"emulated": "<absent>"
+	},
+	"claude-haiku-5-5: header:x-stainless-timeout": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "600",
+		"emulated": "<absent>"
+	},
+	"claude-haiku-5-5: m0.user[1].text": {
+		"reason": "Cantos intentionally omits Claude Code's Co-Authored-By / Generated-with-Claude-Code git commit and PR attribution <system-reminder>, so the user prompt sits at block index 1 instead of index 2.",
+		"upstream": "72370c93a9ca (582 chars)",
+		"emulated": "prompt"
+	},
+	"claude-haiku-5-5: m0.user[2].text": {
+		"reason": "Cantos intentionally omits Claude Code's git/PR attribution <system-reminder>, so turn-1 user message has 2 blocks (# gitStatus + prompt) instead of 3.",
+		"upstream": "prompt",
+		"emulated": "<absent>"
+	},
+	"claude-haiku-5-5: metadata.user_id.cc_entrypoint": {
+		"reason": "Claude Code headless -p invocations add cc_entrypoint=sdk-cli inside metadata.user_id; Cantos emits the 3-field { device_id, account_uuid, session_id } payload.",
+		"upstream": "present",
+		"emulated": "<absent>"
+	},
+	"claude-haiku-5-5: system:billing-header": {
+		"reason": "Cantos emits x-anthropic-billing-header (with xxh64 cch checksum) exclusively in subscription OAuth mode, which is verified separately by the OAuth wire parity test.",
+		"upstream": "x-anthropic-billing-header: cc_version=2.1.346.<hash>; cc_entrypoint=sdk-cli;",
+		"emulated": "<absent>"
+	},
+	"claude-haiku-5-5: tool:DeferredToolPlaceholder": {
+		"reason": "Claude Code injects DeferredToolPlaceholder when tool-search/deferred loading is active; Cantos serves its 4 native Tier-1 tools eagerly.",
+		"upstream": "5af67ac286cf",
+		"emulated": "<absent>"
+	},
+	"claude-haiku-5-5: tools": {
+		"reason": "Claude Code appends DeferredToolPlaceholder to the 4 native tools; Cantos sends the exact 4 Tier-1 native tools (Bash, Edit, Read, Write) in catalog order.",
+		"upstream": "Bash,Edit,Read,DeferredToolPlaceholder,Write",
+		"emulated": "Bash,Edit,Read,Write"
+	},
+	"claude-opus-5-5: header:x-stainless-arch": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "<arch>",
+		"emulated": "<absent>"
+	},
+	"claude-opus-5-5: header:x-stainless-lang": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "js",
+		"emulated": "<absent>"
+	},
+	"claude-opus-5-5: header:x-stainless-os": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "<os>",
+		"emulated": "<absent>"
+	},
+	"claude-opus-5-5: header:x-stainless-package-version": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "0.128.0",
+		"emulated": "<absent>"
+	},
+	"claude-opus-5-5: header:x-stainless-retry-count": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "0",
+		"emulated": "<absent>"
+	},
+	"claude-opus-5-5: header:x-stainless-runtime": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "node",
+		"emulated": "<absent>"
+	},
+	"claude-opus-5-5: header:x-stainless-runtime-version": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "<runtime-version>",
+		"emulated": "<absent>"
+	},
+	"claude-opus-5-5: header:x-stainless-timeout": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "600",
+		"emulated": "<absent>"
+	},
+	"claude-opus-5-5: m0.user[1].text": {
+		"reason": "Cantos intentionally omits Claude Code's Co-Authored-By / Generated-with-Claude-Code git commit and PR attribution <system-reminder>, so the user prompt sits at block index 1 instead of index 2.",
+		"upstream": "e291f933f863 (581 chars)",
+		"emulated": "prompt"
+	},
+	"claude-opus-5-5: m0.user[2].text": {
+		"reason": "Cantos intentionally omits Claude Code's git/PR attribution <system-reminder>, so turn-1 user message has 2 blocks (# gitStatus + prompt) instead of 3.",
+		"upstream": "prompt",
+		"emulated": "<absent>"
+	},
+	"claude-opus-5-5: metadata.user_id.cc_entrypoint": {
+		"reason": "Claude Code headless -p invocations add cc_entrypoint=sdk-cli inside metadata.user_id; Cantos emits the 3-field { device_id, account_uuid, session_id } payload.",
+		"upstream": "present",
+		"emulated": "<absent>"
+	},
+	"claude-opus-5-5: system:billing-header": {
+		"reason": "Cantos emits x-anthropic-billing-header (with xxh64 cch checksum) exclusively in subscription OAuth mode, which is verified separately by the OAuth wire parity test.",
+		"upstream": "x-anthropic-billing-header: cc_version=2.1.346.<hash>; cc_entrypoint=sdk-cli;",
+		"emulated": "<absent>"
+	},
+	"claude-opus-5-5: tool:DeferredToolPlaceholder": {
+		"reason": "Claude Code injects DeferredToolPlaceholder when tool-search/deferred loading is active; Cantos serves its 4 native Tier-1 tools eagerly.",
+		"upstream": "5af67ac286cf",
+		"emulated": "<absent>"
+	},
+	"claude-opus-5-5: tools": {
+		"reason": "Claude Code appends DeferredToolPlaceholder to the 4 native tools; Cantos sends the exact 4 Tier-1 native tools (Bash, Edit, Read, Write) in catalog order.",
+		"upstream": "Bash,Edit,Read,DeferredToolPlaceholder,Write",
+		"emulated": "Bash,Edit,Read,Write"
+	},
+	"claude-sonnet-5-5: header:x-stainless-arch": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "<arch>",
+		"emulated": "<absent>"
+	},
+	"claude-sonnet-5-5: header:x-stainless-lang": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "js",
+		"emulated": "<absent>"
+	},
+	"claude-sonnet-5-5: header:x-stainless-os": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "<os>",
+		"emulated": "<absent>"
+	},
+	"claude-sonnet-5-5: header:x-stainless-package-version": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "0.128.0",
+		"emulated": "<absent>"
+	},
+	"claude-sonnet-5-5: header:x-stainless-retry-count": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "0",
+		"emulated": "<absent>"
+	},
+	"claude-sonnet-5-5: header:x-stainless-runtime": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "node",
+		"emulated": "<absent>"
+	},
+	"claude-sonnet-5-5: header:x-stainless-runtime-version": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "<runtime-version>",
+		"emulated": "<absent>"
+	},
+	"claude-sonnet-5-5: header:x-stainless-timeout": {
+		"reason": "Cantos sends HTTP requests directly via fetchWithRetry rather than the @anthropic-ai/sdk Stainless client, so x-stainless-* telemetry headers are omitted.",
+		"upstream": "600",
+		"emulated": "<absent>"
+	},
+	"claude-sonnet-5-5: m0.user[1].text": {
+		"reason": "Cantos intentionally omits Claude Code's Co-Authored-By / Generated-with-Claude-Code git commit and PR attribution <system-reminder>, so the user prompt sits at block index 1 instead of index 2.",
+		"upstream": "45527cb24a22 (583 chars)",
+		"emulated": "prompt"
+	},
+	"claude-sonnet-5-5: m0.user[2].text": {
+		"reason": "Cantos intentionally omits Claude Code's git/PR attribution <system-reminder>, so turn-1 user message has 2 blocks (# gitStatus + prompt) instead of 3.",
+		"upstream": "prompt",
+		"emulated": "<absent>"
+	},
+	"claude-sonnet-5-5: metadata.user_id.cc_entrypoint": {
+		"reason": "Claude Code headless -p invocations add cc_entrypoint=sdk-cli inside metadata.user_id; Cantos emits the 3-field { device_id, account_uuid, session_id } payload.",
+		"upstream": "present",
+		"emulated": "<absent>"
+	},
+	"claude-sonnet-5-5: system:billing-header": {
+		"reason": "Cantos emits x-anthropic-billing-header (with xxh64 cch checksum) exclusively in subscription OAuth mode, which is verified separately by the OAuth wire parity test.",
+		"upstream": "x-anthropic-billing-header: cc_version=2.1.346.<hash>; cc_entrypoint=sdk-cli;",
+		"emulated": "<absent>"
+	},
+	"claude-sonnet-5-5: tool:DeferredToolPlaceholder": {
+		"reason": "Claude Code injects DeferredToolPlaceholder when tool-search/deferred loading is active; Cantos serves its 4 native Tier-1 tools eagerly.",
+		"upstream": "5af67ac286cf",
+		"emulated": "<absent>"
+	},
+	"claude-sonnet-5-5: tools": {
+		"reason": "Claude Code appends DeferredToolPlaceholder to the 4 native tools; Cantos sends the exact 4 Tier-1 native tools (Bash, Edit, Read, Write) in catalog order.",
+		"upstream": "Bash,Edit,Read,DeferredToolPlaceholder,Write",
+		"emulated": "Bash,Edit,Read,Write"
+	}
+}

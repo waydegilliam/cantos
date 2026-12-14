@@ -5,11 +5,14 @@ import { gzipSync } from "node:zlib"
 import { describe, expect, it, vi } from "vitest"
 
 import {
+	assertFactParity,
 	assertRequestParity,
 	type CapturedHttpRequest,
 	captureFetchRequest,
 	decodeJsonRequestBody,
 	diffCapturedRequests,
+	diffParityFacts,
+	extractRequestFacts,
 	listenLocal,
 	normalizeCapturedRequest,
 	readMiseToolVersion,
@@ -297,5 +300,171 @@ describe("upstream request parity normalization and diffing", () => {
 			logSpy.mockRestore()
 			rmSync(dir, { recursive: true, force: true })
 		}
+	})
+
+	it("scrubs host-volatile fields (OS/shell/commit/device_id/stainless headers), custom stripText snippets, and non-alphanumeric cwd slugs", () => {
+		const noticeA = "\n\nPlatform-specific heredoc notice."
+		const noticeB = "\n- Platform-specific containers bullet."
+		const normalized = normalizeCapturedRequest(
+			{
+				round: 1,
+				method: "POST",
+				path: "/v1/messages?beta=true",
+				headers: {
+					"X-Stainless-Arch": "arm64",
+					"X-Stainless-OS": "MacOS",
+					"X-Stainless-Runtime-Version": "v26.12.1"
+				},
+				body: {
+					slug: "/private/var/folders/cs/_km3_temp/work".replaceAll(/[^a-zA-Z0-9]/gu, "-"),
+					env: "# Environment\n - Platform: darwin\n - Shell: zsh\n - OS Version: Darwin 27.0.0\nToday's date is 2026-11-30.",
+					git: "Recent commits:\n811acbc init",
+					user_id: JSON.stringify({ device_id: "a".repeat(64), session_id: "s1" }),
+					bash: `Executes a bash command.${noticeA}\n\n- item${noticeB}\n- next`
+				}
+			},
+			{ cwd: "/private/var/folders/cs/_km3_temp/work", scrubHost: true, stripText: [noticeA, noticeB] }
+		)
+
+		expect(normalized.headers).toEqual({
+			"x-stainless-arch": "<arch>",
+			"x-stainless-os": "<os>",
+			"x-stainless-runtime-version": "<runtime-version>"
+		})
+		expect(normalized.body).toEqual({
+			bash: "Executes a bash command.\n\n- item\n- next",
+			env: "# Environment\n - Platform: <host>\n - Shell: <host>\n - OS Version: <host>\nToday's date is <date>.",
+			git: "Recent commits:\n<commit> init",
+			slug: "<cwd-slug>",
+			user_id: JSON.stringify({ device_id: "<device-id>", session_id: "s1" })
+		})
+	})
+
+	it("extracts NanoCode-style semantic facts, isolates billing headers, detects history mutation, and enforces value-pinned diffs", () => {
+		const baseHeaders = { "anthropic-beta": "b-flag,a-flag", "x-app": "cli" }
+		const r1: CapturedHttpRequest = {
+			round: 1,
+			method: "POST",
+			path: "/v1/messages?beta=true",
+			headers: baseHeaders,
+			body: {
+				model: "claude-opus-5-5",
+				metadata: { user_id: JSON.stringify({ device_id: "abc", account_uuid: "", session_id: "s1" }) },
+				system: [
+					{
+						type: "text",
+						text: "x-anthropic-billing-header: cc_version=2.1.346.95f; cc_entrypoint=sdk-cli;"
+					},
+					{ type: "text", text: "Identity", cache_control: { type: "ephemeral" } }
+				],
+				tools: [{ name: "Read", description: "r" }],
+				messages: [
+					{ role: "user", content: [{ type: "text", text: "Run the steps." }] },
+					{
+						role: "system",
+						content: [{ type: "text", text: "# Environment", cache_control: { type: "ephemeral" } }],
+						output_config: { effort: "medium" }
+					}
+				]
+			}
+		}
+		const r2Messages = [
+			{ role: "user", content: [{ type: "text", text: "Run the steps." }] },
+			{ role: "system", content: "# Environment", output_config: { effort: "medium" } },
+			{ role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Read", input: { file_path: "a" } }] },
+			{
+				role: "user",
+				content: [
+					{
+						type: "tool_result",
+						tool_use_id: "t1",
+						content: "1\thi",
+						cache_control: { type: "ephemeral" }
+					}
+				]
+			}
+		]
+		const r2: CapturedHttpRequest = {
+			round: 2,
+			method: "POST",
+			path: "/v1/messages?beta=true",
+			headers: baseHeaders,
+			body: {
+				...r1.body,
+				messages: r2Messages
+			}
+		}
+
+		const upstreamFacts = extractRequestFacts([r1, r2], { prompt: "Run the steps.", prefix: "opus: " })
+		expect(upstreamFacts["opus: header:anthropic-beta"]).toBe("a-flag,b-flag")
+		expect(upstreamFacts["opus: system:billing-header"]).toBe(
+			"x-anthropic-billing-header: cc_version=2.1.346.<hash>; cc_entrypoint=sdk-cli;"
+		)
+		expect(upstreamFacts["opus: system"]).toBe("1")
+		expect(upstreamFacts["opus: system[0]"]).toBe("Identity")
+		expect(upstreamFacts["opus: cache markers"]).toBe("system[0] message[last][0]")
+		expect(upstreamFacts["opus: m0.user[0].text"]).toBe("prompt")
+		expect(upstreamFacts["opus: r0.history"]).toBeUndefined()
+		expect(upstreamFacts["opus: r1.history"]).toBeUndefined()
+
+		const emulatedR1: CapturedHttpRequest = {
+			...r1,
+			body: {
+				...r1.body,
+				system: [{ type: "text", text: "Identity", cache_control: { type: "ephemeral" } }]
+			}
+		}
+		const emulatedR2: CapturedHttpRequest = {
+			...r2,
+			body: {
+				...r2.body,
+				system: [{ type: "text", text: "Identity", cache_control: { type: "ephemeral" } }]
+			}
+		}
+		const emulatedFacts = extractRequestFacts([emulatedR1, emulatedR2], {
+			prompt: "Run the steps.",
+			prefix: "opus: "
+		})
+		const found = diffParityFacts(upstreamFacts, emulatedFacts)
+		expect(Object.keys(found)).toEqual(["opus: system:billing-header"])
+
+		expect(() =>
+			assertFactParity(found, {
+				"opus: system:billing-header": {
+					reason: "subscription only",
+					upstream: "x-anthropic-billing-header: cc_version=2.1.346.<hash>; cc_entrypoint=sdk-cli;",
+					emulated: "<absent>"
+				}
+			})
+		).not.toThrow()
+
+		// Fails on undocumented (+), changed (~), and stale (-) entries
+		expect(() => assertFactParity(found, {})).toThrow(/\+ opus: system:billing-header/u)
+		expect(() =>
+			assertFactParity(found, {
+				"opus: system:billing-header": { reason: "old", upstream: "stale-value", emulated: "<absent>" }
+			})
+		).toThrow(/~ opus: system:billing-header/u)
+		expect(() =>
+			assertFactParity(found, {
+				"opus: system:billing-header": {
+					reason: "subscription only",
+					upstream: "x-anthropic-billing-header: cc_version=2.1.346.<hash>; cc_entrypoint=sdk-cli;",
+					emulated: "<absent>"
+				},
+				"opus: stale:key": { reason: "fixed", upstream: "a", emulated: "b" }
+			})
+		).toThrow(/- opus: stale:key/u)
+
+		// Detects prefix mutation across rounds
+		const mutatedR2: CapturedHttpRequest = {
+			...r2,
+			body: {
+				...r2.body,
+				messages: [{ role: "user", content: [{ type: "text", text: "MUTATED" }] }, ...r2Messages.slice(1)]
+			}
+		}
+		const mutatedFacts = extractRequestFacts([r1, mutatedR2], { prompt: "Run the steps." })
+		expect(mutatedFacts["r0.history"]).toBe("message 0 changes later")
 	})
 })
