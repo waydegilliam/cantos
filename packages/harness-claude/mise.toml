@@ -1,0 +1,15 @@
+[tools]
+claude = "2.1.325"
+
+[tasks."upstream:request-parity"]
+description = "Run offline Claude Code request parity tests"
+run = "pnpm exec vitest run --config ../../.config/vitest/vitest.config.ts --project harness-claude tests/request-parity.test.ts"
+
+[tasks."upstream:request-parity:live"]
+description = "Run live Claude Code request parity tests against the Mise-pinned claude CLI"
+env = { CANTOS_LIVE_UPSTREAM = "1" }
+run = "pnpm exec vitest run --config ../../.config/vitest/vitest.config.ts --project harness-claude tests/request-parity.test.ts"
+
+[tasks."upstream:capture"]
+description = "Re-capture upstream/requests.json from the Mise-pinned claude CLI"
+run = "node ../../scripts/upstream/capture-claude.ts"
