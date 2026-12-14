@@ -308,7 +308,7 @@ function verifySubscriptionWireBody(trimmedJson: string, expectedSessionId: stri
 }
 
 describe("Claude upstream request parity", () => {
-	it("matches upstream CLI requests across claude-opus-5-5 (13 rounds) and claude-sonnet-5-5 within differences.json", async () => {
+	it("matches upstream CLI requests across claude-opus-5-5 (13 rounds), claude-fable-5-2, claude-sonnet-5-5, and claude-haiku-5-5 within differences.json", async () => {
 		const fixture = ClaudeParityFixtureSchema.parse(
 			JSON.parse(readFileSync(join(PKG_ROOT, "upstream/requests.json"), "utf8"))
 		)
@@ -704,6 +704,7 @@ describe("Claude upstream request parity", () => {
 			const verified = await verifyClaudeUpstreamArtifacts({ write: false })
 			expect(verified.version).toBe(CLAUDE_CODE_VERSION)
 			expect(verified.systemBlocksVerified).toBe(2)
+			expect(verified.modelSystemsVerified).toBe(3)
 			expect(verified.toolsVerified).toBeGreaterThanOrEqual(4)
 		},
 		120_000

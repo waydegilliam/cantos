@@ -104,6 +104,7 @@ interface VerifyArtifactsReport {
 	version: string
 	cliVersion: string
 	systemBlocksVerified: number
+	modelSystemsVerified: number
 	toolsVerified: number
 	bashFirstModels: string[]
 }
@@ -246,22 +247,37 @@ interface BashFirstArtifact {
 	models: { model: string; steer: string }[]
 }
 
-async function extractBashFirstArtifact(
-	models: readonly string[],
+interface ModelArtifactsResult {
+	bashFirst: BashFirstArtifact
+	modelSystems: Record<string, unknown[]>
+}
+
+interface ExtractModelArtifactsInput {
+	models: readonly string[]
+	defaultModel: string
 	defaultBashLines: readonly string[]
-): Promise<BashFirstArtifact> {
+}
+
+async function extractModelArtifacts(input: ExtractModelArtifactsInput): Promise<ModelArtifactsResult> {
 	const removedLines = new Set<string>()
 	const steers: { model: string; steer: string }[] = []
+	const rawSystems = new Map<string, unknown[]>()
 
-	for (const model of models) {
+	for (const model of input.models) {
 		const body = await captureFirstMessagesBody(model, ["--dangerously-skip-permissions"])
+		if (model !== input.defaultModel) {
+			if (!Array.isArray(body.system)) {
+				throw new TypeError(`Missing system blocks in capture for ${model}`)
+			}
+			rawSystems.set(model, body.system.slice(1))
+		}
 		const bashTool = indexTools(body).get("Bash")
 		if (bashTool === undefined || typeof bashTool.description !== "string") {
 			throw new Error(`Missing Bash tool in bypass capture for ${model}`)
 		}
 		const bashLines = bashTool.description.split("\n")
-		const removed = defaultBashLines.filter((line) => !bashLines.includes(line))
-		const added = bashLines.filter((line) => !defaultBashLines.includes(line))
+		const removed = input.defaultBashLines.filter((line) => !bashLines.includes(line))
+		const added = bashLines.filter((line) => !input.defaultBashLines.includes(line))
 		if (added.length > 0) {
 			throw new Error(`Bypass mode added unexpected Bash description lines for ${model}`)
 		}
@@ -285,7 +301,17 @@ async function extractBashFirstArtifact(
 	if (removedLines.size !== 1 || dedicatedTools === undefined) {
 		throw new Error(`Expected exactly 1 shared dedicated-tools Bash line, found ${removedLines.size}`)
 	}
-	return { bypass: BYPASS_PREFIX, dedicated_tools: dedicatedTools, models: steers }
+	const modelSystems: Record<string, unknown[]> = {}
+	for (const model of [...rawSystems.keys()].toSorted()) {
+		const blocks = rawSystems.get(model)
+		if (blocks !== undefined) {
+			modelSystems[model] = blocks
+		}
+	}
+	return {
+		bashFirst: { bypass: BYPASS_PREFIX, dedicated_tools: dedicatedTools, models: steers },
+		modelSystems
+	}
 }
 
 /**
@@ -333,10 +359,15 @@ async function verifyClaudeUpstreamArtifacts(opts: VerifyArtifactsOptions = {}):
 	if (fullBash === undefined || typeof fullBash.description !== "string") {
 		throw new Error("Missing Bash description in full profile")
 	}
-	const bashFirst = await extractBashFirstArtifact(manifest.bash_first_models, fullBash.description.split("\n"))
+	const { bashFirst, modelSystems } = await extractModelArtifacts({
+		models: manifest.bash_first_models,
+		defaultModel: manifest.model,
+		defaultBashLines: fullBash.description.split("\n")
+	})
 
 	const expectedArtifacts: Record<string, unknown> = {
 		"prompts/claude-code-system.json": systemBlocks,
+		"prompts/model-systems.json": modelSystems,
 		"prompts/bash-first.json": bashFirst,
 		"tools/upstream.json": tools
 	}
@@ -366,6 +397,7 @@ async function verifyClaudeUpstreamArtifacts(opts: VerifyArtifactsOptions = {}):
 		version: manifest.version,
 		cliVersion,
 		systemBlocksVerified: systemBlocks.length,
+		modelSystemsVerified: Object.keys(modelSystems).length,
 		toolsVerified: tools.length,
 		bashFirstModels: bashFirst.models.map((entry) => entry.model)
 	}

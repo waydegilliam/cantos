@@ -38,7 +38,9 @@ const CLAUDE_PARITY_SCRIPT: readonly (readonly [string, Record<string, unknown>]
 
 const CLAUDE_PARITY_MODELS: readonly { readonly model: string; readonly steps: boolean }[] = [
 	{ model: "claude-opus-5-5", steps: true },
-	{ model: "claude-sonnet-5-5", steps: false }
+	{ model: "claude-fable-5-2", steps: false },
+	{ model: "claude-sonnet-5-5", steps: false },
+	{ model: "claude-haiku-5-5", steps: false }
 ]
 
 type ClaudeStubBlock =
