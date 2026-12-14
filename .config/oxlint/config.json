@@ -1,7 +1,7 @@
 {
 	"$schema": "../../node_modules/oxlint/configuration_schema.json",
 	"plugins": ["eslint", "typescript", "unicorn", "oxc", "import", "react", "jsx-a11y"],
-	"jsPlugins": ["eslint-plugin-better-tailwindcss"],
+	"jsPlugins": ["eslint-plugin-better-tailwindcss", "./named-signature-types.ts"],
 	"categories": {
 		"correctness": "error",
 		"suspicious": "error",
@@ -44,12 +44,17 @@
 		"one-var": "off",
 		"sort-keys": "off",
 		"func-style": "off",
+		"max-lines": "off",
+		"max-lines-per-function": "off",
+		"max-statements": "off",
+		"no-await-in-loop": "off",
 		"no-magic-numbers": "off",
 		"no-redeclare": "off",
 		"no-ternary": "off",
 		"import/prefer-default-export": "off",
 		"import/no-named-export": "off",
 		"import/max-dependencies": "off",
+		"import/no-nodejs-modules": "off",
 		"import/no-unassigned-import": "off",
 		"import/consistent-type-specifier-style": "off",
 		"typescript/prefer-readonly-parameter-types": "off",
@@ -110,13 +115,27 @@
 				}
 			}
 		],
+		"unicorn/max-nested-calls": [
+			"error",
+			{
+				"max": 5
+			}
+		],
 		"unicorn/no-array-for-each": "error",
+		"unicorn/number-literal-case": "off",
 		"unicorn/prefer-node-protocol": "error",
 		"unicorn/no-useless-undefined": [
 			"error",
 			{
 				"checkArrowFunctionBody": false,
 				"checkArguments": false
+			}
+		],
+		"cantos/named-signature-types": [
+			"error",
+			{
+				"maxExportedProps": 2,
+				"maxInternalProps": 2
 			}
 		],
 		"import/no-cycle": [
@@ -128,9 +147,15 @@
 	},
 	"overrides": [
 		{
-			"files": ["**/.config/**/*.ts", "**/vite.config.ts"],
+			"files": ["**/*.test.ts", "**/*.test.tsx"],
 			"rules": {
-				"import/no-nodejs-modules": "off"
+				"cantos/named-signature-types": "off"
+			}
+		},
+		{
+			"files": ["**/apps/web/src/**/*.ts", "**/apps/web/src/**/*.tsx", "**/packages/core/src/**/*.ts"],
+			"rules": {
+				"import/no-nodejs-modules": "error"
 			}
 		},
 		{
