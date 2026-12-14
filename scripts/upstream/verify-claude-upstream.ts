@@ -1,20 +1,17 @@
-import { createHash } from "node:crypto"
+import { hash } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { buffer } from "node:stream/consumers"
 import { isDeepStrictEqual } from "node:util"
 
-import { buildClaudeSseFrames } from "./capture-claude.ts"
+import { buildClaudeSseFrames, readDarwinBashNotices } from "./capture-claude.ts"
 import {
-	DARWIN_BASH_CONTAINERS_BULLET,
-	DARWIN_BASH_HEREDOC_PARAGRAPH,
 	decodeJsonRequestBody,
 	isPlainRecord,
 	listenLocal,
 	readCliVersion,
 	runCli,
 	runWithCaptureDirs,
-	stripDarwinBashNotices,
 	writeSseResponse
 } from "./index.ts"
 
@@ -110,7 +107,7 @@ interface VerifyArtifactsReport {
 }
 
 function sha256Hex(bytes: Buffer): string {
-	return createHash("sha256").update(bytes).digest("hex")
+	return hash("sha256", bytes, "hex")
 }
 
 function captureFirstMessagesBody(model: string, extraFlags: readonly string[]): Promise<Record<string, unknown>> {
@@ -191,20 +188,21 @@ function captureFirstMessagesBody(model: string, extraFlags: readonly string[]):
 	)
 }
 
-function canonicalizeToolForCrossPlatform(tool: Record<string, unknown>): Record<string, unknown> {
-	if (tool.name !== "Bash" || typeof tool.description !== "string") {
+function canonicalizeToolForCrossPlatform(
+	tool: Record<string, unknown>,
+	darwinNotices: readonly string[]
+): Record<string, unknown> {
+	if (tool.name !== "Bash" || typeof tool.description !== "string" || process.platform !== "darwin") {
 		return tool
 	}
-	if (process.platform === "darwin") {
-		if (
-			!tool.description.includes(DARWIN_BASH_HEREDOC_PARAGRAPH) ||
-			!tool.description.includes(DARWIN_BASH_CONTAINERS_BULLET)
-		) {
+	let { description } = tool
+	for (const notice of darwinNotices) {
+		if (!description.includes(notice)) {
 			throw new Error("Live darwin Claude Bash description is missing expected macOS-only notices")
 		}
-		return { ...tool, description: stripDarwinBashNotices(tool.description) }
+		description = description.replace(notice, "")
 	}
-	return tool
+	return { ...tool, description }
 }
 
 function indexTools(body: Record<string, unknown>): Map<string, Record<string, unknown>> {
@@ -255,6 +253,7 @@ interface ModelArtifactsResult {
 interface ExtractModelArtifactsInput {
 	models: readonly string[]
 	defaultModel: string
+	defaultSystemBlocks: readonly unknown[]
 	defaultBashLines: readonly string[]
 }
 
@@ -265,12 +264,14 @@ async function extractModelArtifacts(input: ExtractModelArtifactsInput): Promise
 
 	for (const model of input.models) {
 		const body = await captureFirstMessagesBody(model, ["--dangerously-skip-permissions"])
-		if (model !== input.defaultModel) {
-			if (!Array.isArray(body.system)) {
-				throw new TypeError(`Missing system blocks in capture for ${model}`)
-			}
-			rawSystems.set(model, body.system.slice(1))
+		if (!Array.isArray(body.system)) {
+			throw new TypeError(`Missing system blocks in capture for ${model}`)
 		}
+		const blocks = body.system.slice(1)
+		if (model === input.defaultModel && !isDeepStrictEqual(blocks, input.defaultSystemBlocks)) {
+			throw new Error(`Bypass mode altered core system blocks for default model ${model}`)
+		}
+		rawSystems.set(model, blocks)
 		const bashTool = indexTools(body).get("Bash")
 		if (bashTool === undefined || typeof bashTool.description !== "string") {
 			throw new Error(`Missing Bash tool in bypass capture for ${model}`)
@@ -341,6 +342,8 @@ async function verifyClaudeUpstreamArtifacts(opts: VerifyArtifactsOptions = {}):
 		}
 	}
 
+	const darwinNotices = readDarwinBashNotices()
+	const bashPlatform: unknown = JSON.parse(readFileSync(join(PKG_ROOT, "prompts/bash-platform.json"), "utf8"))
 	const catalogs = new Map<string, Map<string, Record<string, unknown>>>()
 	for (const [profile, body] of profileBodies) {
 		catalogs.set(profile, indexTools(body))
@@ -352,7 +355,7 @@ async function verifyClaudeUpstreamArtifacts(opts: VerifyArtifactsOptions = {}):
 		if (tool === undefined) {
 			throw new Error(`Tool "${name}" missing from profile "${String(profile)}"`)
 		}
-		tools.push(canonicalizeToolForCrossPlatform(tool))
+		tools.push(canonicalizeToolForCrossPlatform(tool, darwinNotices))
 	}
 
 	const fullBash = catalogs.get("full")?.get("Bash")
@@ -362,13 +365,14 @@ async function verifyClaudeUpstreamArtifacts(opts: VerifyArtifactsOptions = {}):
 	const { bashFirst, modelSystems } = await extractModelArtifacts({
 		models: manifest.bash_first_models,
 		defaultModel: manifest.model,
+		defaultSystemBlocks: systemBlocks,
 		defaultBashLines: fullBash.description.split("\n")
 	})
 
 	const expectedArtifacts: Record<string, unknown> = {
-		"prompts/claude-code-system.json": systemBlocks,
-		"prompts/model-systems.json": modelSystems,
+		"prompts/claude-code-system.json": modelSystems,
 		"prompts/bash-first.json": bashFirst,
+		"prompts/bash-platform.json": bashPlatform,
 		"tools/upstream.json": tools
 	}
 

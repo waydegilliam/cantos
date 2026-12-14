@@ -3,7 +3,7 @@ import { streamClaudeMessage } from "#/client/messages.ts"
 import { CLAUDE_CODE_VERSION, CLAUDE_IDENTITY } from "#/client/subscription-wire.ts"
 import { xxh64 } from "#/client/xxh64.ts"
 import { execFile } from "node:child_process"
-import { createHash } from "node:crypto"
+import { hash } from "node:crypto"
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -11,13 +11,15 @@ import { gunzipSync } from "node:zlib"
 import { describe, expect, it } from "vitest"
 import { z } from "zod"
 
-import type { HarnessRunContext, HarnessToolEnvironment } from "@cantos/core"
+import type { ConversationItem, HarnessRunContext, HarnessToolEnvironment } from "@cantos/core"
 
 import {
 	buildClaudeSseFrames,
 	CLAUDE_PARITY_MODELS,
 	CLAUDE_PARITY_PROMPT,
 	type ClaudeParityFixture,
+	countPriorToolUses,
+	readDarwinBashNotices,
 	resolveParityStep,
 	seedParityGitWorkspace
 } from "../../../scripts/upstream/capture-claude.ts"
@@ -33,6 +35,7 @@ import {
 
 const PKG_ROOT = dirname(import.meta.dirname)
 const LIVE_UPSTREAM = process.env.CANTOS_LIVE_UPSTREAM === "1"
+const DARWIN_BASH_NOTICES = readDarwinBashNotices()
 
 const CapturedHttpRequestSchema = z.object({
 	round: z.number(),
@@ -85,15 +88,7 @@ const ExecErrorSchema = z.object({
 })
 
 function sseResponseFromFrames(frames: readonly string[]): Response {
-	const encoder = new TextEncoder()
-	const payload = frames.join("")
-	const stream = new ReadableStream<Uint8Array>({
-		start(controller) {
-			controller.enqueue(encoder.encode(payload))
-			controller.close()
-		}
-	})
-	return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } })
+	return new Response(frames.join(""), { status: 200, headers: { "content-type": "text/event-stream" } })
 }
 
 function runLocalBash(
@@ -142,22 +137,43 @@ function createLocalGitVirtualEnv(workspaceDir: string): HarnessToolEnvironment 
 	}
 }
 
-function countToolUsesInBody(body: Record<string, unknown>): number {
-	const { messages } = body
-	if (!Array.isArray(messages)) {
-		return 0
+function collectCacheMarkedBlocks(list: unknown): Record<string, unknown>[] {
+	if (!Array.isArray(list)) {
+		return []
 	}
-	let count = 0
+	return list.filter(
+		(entry): entry is Record<string, unknown> => isPlainRecord(entry) && Object.hasOwn(entry, "cache_control")
+	)
+}
+
+function collectMessageCacheBlocks(messages: unknown): Record<string, unknown>[] {
+	if (!Array.isArray(messages)) {
+		return []
+	}
+	const marked: Record<string, unknown>[] = []
 	for (const msg of messages) {
-		if (isPlainRecord(msg) && msg.role === "assistant" && Array.isArray(msg.content)) {
-			for (const block of msg.content) {
-				if (isPlainRecord(block) && block.type === "tool_use") {
-					count += 1
-				}
-			}
+		if (isPlainRecord(msg)) {
+			marked.push(...collectCacheMarkedBlocks(msg.content))
 		}
 	}
-	return count
+	return marked
+}
+
+function assertCacheLayoutInvariants(requests: readonly CapturedHttpRequest[]): void {
+	for (const req of requests) {
+		const systemMarks = collectCacheMarkedBlocks(req.body.system)
+		const toolMarks = collectCacheMarkedBlocks(req.body.tools)
+		const messageMarks = collectMessageCacheBlocks(req.body.messages)
+		for (const block of messageMarks) {
+			expect(block.type).not.toBe("thinking")
+			expect(block.type).not.toBe("redacted_thinking")
+			if (block.type === "text") {
+				expect(typeof block.text === "string" && block.text.length > 0).toBe(true)
+			}
+		}
+		expect(systemMarks.length + toolMarks.length + messageMarks.length).toBeLessThanOrEqual(4)
+		expect(messageMarks.length).toBeLessThanOrEqual(1)
+	}
 }
 
 async function runScriptedEmulatedModel(opts: {
@@ -182,12 +198,17 @@ async function runScriptedEmulatedModel(opts: {
 
 		const mockFetch: typeof fetch = (input, init) => {
 			round += 1
-			const recorded = captureFetchRequest(input, init, { round, cwd: workspaceDir, scrubHost: true })
+			const recorded = captureFetchRequest(input, init, {
+				round,
+				cwd: workspaceDir,
+				scrubHost: true,
+				stripText: DARWIN_BASH_NOTICES
+			})
 			rawBodies.push(recorded.rawBody)
 			rawHeaders.push(recorded.headers)
 			captured.push(recorded.normalized)
 
-			const stepIdx = countToolUsesInBody(recorded.normalized.body)
+			const stepIdx = countPriorToolUses(recorded.normalized.body)
 			const step = opts.steps ? resolveParityStep(stepIdx, workspaceDir) : undefined
 			const frames =
 				step === undefined
@@ -274,6 +295,7 @@ async function runAllEmulatedModels(credential: HarnessRunContext["credential"])
 	let opusFinalFiles: Record<string, string> = {}
 	for (const { model, steps } of CLAUDE_PARITY_MODELS) {
 		const res = await runScriptedEmulatedModel({ model, steps, credential })
+		assertCacheLayoutInvariants(res.captured)
 		Object.assign(facts, extractRequestFacts(res.captured, { prompt: CLAUDE_PARITY_PROMPT, prefix: `${model}: ` }))
 		if (model === "claude-opus-5-5") {
 			opusFinalFiles = res.finalFiles
@@ -282,7 +304,10 @@ async function runAllEmulatedModels(credential: HarnessRunContext["credential"])
 	return { facts, opusFinalFiles }
 }
 
-function verifySubscriptionWireBody(trimmedJson: string, expectedSessionId: string, expectedAccountUuid: string): void {
+function verifySubscriptionWireBody(
+	trimmedJson: string,
+	opts: { sessionId: string; accountUuid: string; expectedFingerprint?: string }
+): void {
 	const cchMatch = /cch=(?<hash>[0-9a-f]{5});/u.exec(trimmedJson)
 	const cchHash = cchMatch?.groups?.hash
 	expect(cchHash).toBeDefined()
@@ -293,17 +318,18 @@ function verifySubscriptionWireBody(trimmedJson: string, expectedSessionId: stri
 	expect(cchHash).toBe(expectedCch)
 
 	const parsed = WirePayloadSchema.parse(JSON.parse(trimmedJson))
+	const fingerprintPattern = opts.expectedFingerprint ?? "[0-9a-f]{3}"
 	expect(parsed.system[0]?.text).toMatch(
 		new RegExp(
-			`^x-anthropic-billing-header: cc_version=${CLAUDE_CODE_VERSION.replaceAll(".", String.raw`\.`)}\\.[0-9a-f]{3}; cc_entrypoint=cli; cch=[0-9a-f]{5};$`,
+			`^x-anthropic-billing-header: cc_version=${CLAUDE_CODE_VERSION.replaceAll(".", String.raw`\.`)}\\.${fingerprintPattern}; cc_entrypoint=cli; cch=[0-9a-f]{5};$`,
 			"u"
 		)
 	)
 	expect(parsed.system[1]?.text).toBe(CLAUDE_IDENTITY)
 	expect(parsed.system[1]?.cache_control).toEqual({ type: "ephemeral" })
 	expect(JSON.parse(parsed.metadata.user_id)).toMatchObject({
-		account_uuid: expectedAccountUuid,
-		session_id: expectedSessionId
+		account_uuid: opts.accountUuid,
+		session_id: opts.sessionId
 	})
 }
 
@@ -351,6 +377,7 @@ describe("Claude upstream request parity", () => {
 		})
 
 		expect(captured).toHaveLength(13)
+		assertCacheLayoutInvariants(captured)
 		for (let roundIdx = 0; roundIdx < captured.length; roundIdx += 1) {
 			const headers = rawHeaders[roundIdx]
 			expect(headers?.authorization).toBe("Bearer oauth-test-token")
@@ -364,7 +391,12 @@ describe("Claude upstream request parity", () => {
 			}
 			const gunzipped = gunzipSync(rawBody).toString("utf8")
 			expect(gunzipped).toMatch(/[ \t]+$/u)
-			verifySubscriptionWireBody(gunzipped.trimEnd(), "550e8400-e29b-41d4-a716-446655440000", "acct-uuid-1")
+			// In a git repo m0[0] is <system-reminder># gitStatus; fingerprint must skip it and hash "Run the steps." -> 47c.
+			verifySubscriptionWireBody(gunzipped.trimEnd(), {
+				sessionId: "550e8400-e29b-41d4-a716-446655440000",
+				accountUuid: "acct-uuid-1",
+				expectedFingerprint: "47c"
+			})
 		}
 
 		// Verify decoded OAuth body matches upstream opus facts except for documented API-key diffs + OAuth auth/beta/billing-header/account_uuid
@@ -412,9 +444,15 @@ describe("Claude upstream request parity", () => {
 		}
 		assertFactParity(oauthDiffs, oauthDocumented)
 
-		// Also verify small (< 4096 byte) subscription requests stay uncompressed while keeping valid cch + identity
+		// Also verify small (< 4096 byte) subscription requests stay uncompressed while keeping valid cch + identity + UTF-16 fingerprint
+		const emojiPrompt = "😀😀abc😀😀defghijklmnop"
+		const emojiChars = [4, 7, 20].map((idx) => emojiPrompt[idx] ?? "0").join("")
+		const expectedEmojiFingerprint = hash("sha256", `59cf53e54c78${emojiChars}${CLAUDE_CODE_VERSION}`, "hex").slice(
+			0,
+			3
+		)
 		const smallCapture: { body?: string | Uint8Array; headers: Record<string, string> } = { headers: {} }
-		await streamClaudeMessage({
+		const smallStream = streamClaudeMessage({
 			auth: {
 				mode: "subscription",
 				endpoint: "https://api.anthropic.com/v1/messages?beta=true",
@@ -427,7 +465,15 @@ describe("Claude upstream request parity", () => {
 			sessionId: "550e8400-e29b-41d4-a716-446655440000",
 			model: "claude-opus-5-5",
 			system: [{ type: "text", text: "Small prompt" }],
-			messages: [{ role: "user", content: [{ type: "text", text: "Hello small payload check" }] }],
+			messages: [
+				{
+					role: "user",
+					content: [
+						{ type: "text", text: "<system-reminder>skip me</system-reminder>" },
+						{ type: "text", text: emojiPrompt }
+					]
+				}
+			],
 			tools: [],
 			fetchImpl: (input, init) => {
 				const rec = captureFetchRequest(input, init, { round: 1 })
@@ -445,14 +491,21 @@ describe("Claude upstream request parity", () => {
 				)
 			}
 		})
+		for await (const ev of smallStream) {
+			expect(ev).toBeDefined()
+		}
 		expect(smallCapture.headers["content-encoding"]).toBeUndefined()
 		expect(typeof smallCapture.body).toBe("string")
 		if (typeof smallCapture.body === "string") {
-			verifySubscriptionWireBody(smallCapture.body, "550e8400-e29b-41d4-a716-446655440000", "acct-small")
+			verifySubscriptionWireBody(smallCapture.body, {
+				sessionId: "550e8400-e29b-41d4-a716-446655440000",
+				accountUuid: "acct-small",
+				expectedFingerprint: expectedEmojiFingerprint
+			})
 		}
 	})
 
-	it("handles thinking/effort permutations and preserves Claude thinking signatures while omitting Codex reasoning", async () => {
+	it("handles all 6 thinking/effort permutations, multi-turn history replay (redacted_thinking + is_error parity), and non-git workspaces", async () => {
 		const noneRun = await runScriptedEmulatedModel({
 			model: "claude-opus-5-5",
 			steps: false,
@@ -462,7 +515,7 @@ describe("Claude upstream request parity", () => {
 		expect(noneRun.captured[0]?.body.thinking).toBeUndefined()
 		expect(noneRun.captured[0]?.body.output_config).toEqual({ effort: "medium" })
 
-		for (const level of ["low", "high", "max"] as const) {
+		for (const level of ["low", "medium", "high", "xhigh", "max"] as const) {
 			const run = await runScriptedEmulatedModel({
 				model: "claude-opus-5-5",
 				steps: false,
@@ -471,96 +524,212 @@ describe("Claude upstream request parity", () => {
 			})
 			expect(run.captured[0]?.body.thinking).toEqual({ display: "omitted", type: "adaptive" })
 			expect(run.captured[0]?.body.output_config).toEqual({ effort: level })
+			const runMessages = MessageListSchema.parse(run.captured[0]?.body.messages)
+			expect(runMessages[1]?.output_config).toEqual({ effort: level })
 		}
 
-		// Cross-provider thinking signature replay
-		const captured: CapturedHttpRequest[] = []
-		const adapter = createClaudeHarnessAdapter({
-			fetchImpl: (input, init) => {
-				captured.push(captureFetchRequest(input, init, { round: 1, cwd: "/workspace" }).normalized)
-				return Promise.resolve(
-					sseResponseFromFrames(
-						buildClaudeSseFrames({
-							model: "claude-opus-5-5",
-							blocks: [{ type: "text", text: "Done." }],
-							stopReason: "end_turn",
-							counter: 1
-						})
+		// Multi-turn Turn 1 -> Turn 2 replay: thinking, redacted_thinking, Read vs Bash is_error parity, and Codex omission
+		const workspaceDir = realpathSync(mkdtempSync(join(tmpdir(), "cantos-claude-multiturn-")))
+		try {
+			seedParityGitWorkspace(workspaceDir)
+			const virtualEnv = createLocalGitVirtualEnv(workspaceDir)
+			const turn1Items: ConversationItem[] = []
+			let turn1Round = 0
+			const turn1Adapter = createClaudeHarnessAdapter({
+				fetchImpl: () => {
+					turn1Round += 1
+					if (turn1Round === 1) {
+						return Promise.resolve(
+							sseResponseFromFrames([
+								`event: content_block_start\ndata: ${JSON.stringify({ type: "content_block_start", index: 0, content_block: { type: "thinking" } })}\n\n`,
+								`event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Claude thought" } })}\n\n`,
+								`event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "sig_claude_abc" } })}\n\n`,
+								`event: content_block_stop\ndata: ${JSON.stringify({ type: "content_block_stop", index: 0 })}\n\n`,
+								`event: content_block_start\ndata: ${JSON.stringify({ type: "content_block_start", index: 1, content_block: { type: "redacted_thinking", data: "opaque_turn1" } })}\n\n`,
+								`event: content_block_stop\ndata: ${JSON.stringify({ type: "content_block_stop", index: 1 })}\n\n`,
+								`event: content_block_start\ndata: ${JSON.stringify({ type: "content_block_start", index: 2, content_block: { type: "tool_use", id: "t1_read", name: "Read" } })}\n\n`,
+								`event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 2, delta: { type: "input_json_delta", partial_json: JSON.stringify({ file_path: join(workspaceDir, "a.txt") }) } })}\n\n`,
+								`event: content_block_stop\ndata: ${JSON.stringify({ type: "content_block_stop", index: 2 })}\n\n`,
+								`event: content_block_start\ndata: ${JSON.stringify({ type: "content_block_start", index: 3, content_block: { type: "tool_use", id: "t1_bash", name: "Bash" } })}\n\n`,
+								`event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 3, delta: { type: "input_json_delta", partial_json: JSON.stringify({ command: "echo ok" }) } })}\n\n`,
+								`event: content_block_stop\ndata: ${JSON.stringify({ type: "content_block_stop", index: 3 })}\n\n`,
+								`event: message_stop\ndata: ${JSON.stringify({ type: "message_stop" })}\n\n`
+							])
+						)
+					}
+					return Promise.resolve(
+						sseResponseFromFrames(
+							buildClaudeSseFrames({
+								model: "claude-opus-5-5",
+								blocks: [{ type: "text", text: "Turn 1 reply" }],
+								stopReason: "end_turn",
+								counter: 2
+							})
+						)
 					)
-				)
-			}
-		})
-		const now = Date.now()
-		const ctx: HarnessRunContext = {
-			responseId: "resp_think",
-			conversationId: "550e8400-e29b-41d4-a716-446655440000",
-			accountId: "acct_1",
-			credential: { type: "api_key", apiKey: "sk-test" },
-			model: "claude-opus-5-5",
-			history: [
-				{
-					id: "u1",
-					type: "message",
-					role: "user",
-					content: [{ type: "input_text", text: "First" }],
-					created_at: now
-				},
-				{
-					id: "r_claude",
-					type: "reasoning",
-					summary: "Claude thought",
-					signature: "sig_claude_abc",
-					provider: { type: "claude", model: "claude-opus-5-5", account_id: "acct_1" },
-					created_at: now
-				},
-				{
-					id: "r_codex",
-					type: "reasoning",
-					summary: "Codex thought",
-					provider: { type: "codex", model: "gpt-6.2-sol", account_id: "acct_2" },
-					created_at: now
-				},
-				{
-					id: "a1",
-					type: "message",
-					role: "assistant",
-					content: [{ type: "output_text", text: "Reply" }],
-					provider: { type: "claude", model: "claude-opus-5-5", account_id: "acct_1" },
-					created_at: now
-				},
-				{
-					id: "u2",
-					type: "message",
-					role: "user",
-					content: [{ type: "input_text", text: "Follow up" }],
-					created_at: now
 				}
-			],
-			virtualEnv: {
-				rootDir: "/workspace",
-				exec: () => Promise.resolve({ stdout: "", stderr: "", exitCode: 1 }),
-				readFile: () => Promise.reject(new Error("ENOENT")),
-				writeFile: () => Promise.resolve(),
-				listFiles: () => Promise.resolve([])
-			},
-			abortSignal: new AbortController().signal
-		}
-		let thinkEvents = 0
-		for await (const event of adapter.streamResponse(ctx)) {
-			if (event.type.length > 0) {
-				thinkEvents += 1
+			})
+			const now = Date.now()
+			const turn1User: ConversationItem = {
+				id: "u1",
+				type: "message",
+				role: "user",
+				content: [{ type: "input_text", text: "First" }],
+				created_at: now
 			}
+			for await (const ev of turn1Adapter.streamResponse({
+				responseId: "resp_turn1",
+				conversationId: "550e8400-e29b-41d4-a716-446655440000",
+				accountId: "acct_1",
+				credential: { type: "api_key", apiKey: "sk-test" },
+				model: "claude-opus-5-5",
+				history: [turn1User],
+				virtualEnv,
+				abortSignal: new AbortController().signal
+			})) {
+				if (ev.type === "response.output_item.done") {
+					turn1Items.push(ev.item)
+				}
+			}
+
+			const turn2Captured: CapturedHttpRequest[] = []
+			const turn2Adapter = createClaudeHarnessAdapter({
+				fetchImpl: (input, init) => {
+					turn2Captured.push(
+						captureFetchRequest(input, init, {
+							round: 1,
+							cwd: workspaceDir,
+							scrubHost: true,
+							stripText: DARWIN_BASH_NOTICES
+						}).normalized
+					)
+					return Promise.resolve(
+						sseResponseFromFrames(
+							buildClaudeSseFrames({
+								model: "claude-opus-5-5",
+								blocks: [{ type: "text", text: "Done." }],
+								stopReason: "end_turn",
+								counter: 1
+							})
+						)
+					)
+				}
+			})
+			for await (const ev of turn2Adapter.streamResponse({
+				responseId: "resp_turn2",
+				conversationId: "550e8400-e29b-41d4-a716-446655440000",
+				accountId: "acct_1",
+				credential: { type: "api_key", apiKey: "sk-test" },
+				model: "claude-opus-5-5",
+				history: [
+					turn1User,
+					...turn1Items,
+					{
+						id: "r_codex",
+						type: "reasoning",
+						summary: "Codex thought",
+						provider: { type: "codex", model: "gpt-6.2-sol", account_id: "acct_2" },
+						created_at: now
+					},
+					{
+						id: "u2",
+						type: "message",
+						role: "user",
+						content: [{ type: "input_text", text: "Follow up" }],
+						created_at: now
+					}
+				],
+				virtualEnv,
+				abortSignal: new AbortController().signal
+			})) {
+				expect(ev).toBeDefined()
+			}
+
+			assertCacheLayoutInvariants(turn2Captured)
+			const msgs = MessageListSchema.parse(turn2Captured[0]?.body.messages)
+			const firstAssistant = msgs.find((item) => item.role === "assistant")
+			expect(firstAssistant).toEqual({
+				role: "assistant",
+				content: [
+					{ type: "thinking", thinking: "Claude thought", signature: "sig_claude_abc" },
+					{ type: "redacted_thinking", data: "opaque_turn1" },
+					{ type: "tool_use", id: "t1_read", name: "Read", input: { file_path: "<cwd>/a.txt" } },
+					{ type: "tool_use", id: "t1_bash", name: "Bash", input: { command: "echo ok" } }
+				]
+			})
+			const toolResultsMsg = msgs.find(
+				(item) =>
+					item.role === "user" &&
+					Array.isArray(item.content) &&
+					item.content.some((block) => isPlainRecord(block) && block.type === "tool_result")
+			)
+			expect(toolResultsMsg).toEqual({
+				role: "user",
+				content: [
+					{ type: "tool_result", tool_use_id: "t1_read", content: "1\thello\n2\t" },
+					{ type: "tool_result", tool_use_id: "t1_bash", content: "ok", is_error: false }
+				]
+			})
+			expect(JSON.stringify(msgs)).not.toContain("Codex thought")
+		} finally {
+			rmSync(workspaceDir, { recursive: true, force: true })
 		}
-		expect(thinkEvents).toBeGreaterThan(0)
-		const msgs = MessageListSchema.parse(captured[0]?.body.messages)
-		const assistantMsg = msgs.find((item) => item.role === "assistant")
-		expect(assistantMsg).toEqual({
-			role: "assistant",
-			content: [
-				{ type: "thinking", thinking: "Claude thought", signature: "sig_claude_abc" },
-				{ type: "text", text: "Reply" }
-			]
-		})
+
+		// Non-git workspace parity: Is a git repository: false and no # gitStatus reminder block in m0
+		const nonGitDir = realpathSync(mkdtempSync(join(tmpdir(), "cantos-claude-nongit-")))
+		try {
+			const nonGitCaptured: CapturedHttpRequest[] = []
+			const nonGitAdapter = createClaudeHarnessAdapter({
+				fetchImpl: (input, init) => {
+					nonGitCaptured.push(
+						captureFetchRequest(input, init, {
+							round: 1,
+							cwd: nonGitDir,
+							scrubHost: true,
+							stripText: DARWIN_BASH_NOTICES
+						}).normalized
+					)
+					return Promise.resolve(
+						sseResponseFromFrames(
+							buildClaudeSseFrames({
+								model: "claude-opus-5-5",
+								blocks: [{ type: "text", text: "ok" }],
+								stopReason: "end_turn",
+								counter: 1
+							})
+						)
+					)
+				}
+			})
+			for await (const ev of nonGitAdapter.streamResponse({
+				responseId: "resp_nongit",
+				conversationId: "550e8400-e29b-41d4-a716-446655440000",
+				accountId: "acct_1",
+				credential: { type: "api_key", apiKey: "sk-test" },
+				model: "claude-opus-5-5",
+				history: [
+					{
+						id: "u1",
+						type: "message",
+						role: "user",
+						content: [{ type: "input_text", text: "Check repo" }],
+						created_at: 1
+					}
+				],
+				virtualEnv: createLocalGitVirtualEnv(nonGitDir),
+				abortSignal: new AbortController().signal
+			})) {
+				expect(ev).toBeDefined()
+			}
+			const nonGitMsgs = MessageListSchema.parse(nonGitCaptured[0]?.body.messages)
+			expect(nonGitMsgs[0]).toEqual({
+				role: "user",
+				content: [{ type: "text", text: "Check repo" }]
+			})
+			expect(JSON.stringify(nonGitMsgs[1])).toContain("Is a git repository: false")
+		} finally {
+			rmSync(nonGitDir, { recursive: true, force: true })
+		}
 	})
 
 	it("batches parallel tool calls in one round with per-tool is_error rules and trailing cache_control", async () => {
@@ -574,7 +743,12 @@ describe("Claude upstream request parity", () => {
 				fetchImpl: (input, init) => {
 					round += 1
 					captured.push(
-						captureFetchRequest(input, init, { round, cwd: workspaceDir, scrubHost: true }).normalized
+						captureFetchRequest(input, init, {
+							round,
+							cwd: workspaceDir,
+							scrubHost: true,
+							stripText: DARWIN_BASH_NOTICES
+						}).normalized
 					)
 					const frames =
 						round === 1
@@ -665,9 +839,7 @@ describe("Claude upstream request parity", () => {
 		expect(manifest.version).toBe(miseVersion)
 		expect(fixture.cliVersion).toContain(miseVersion)
 		for (const artifact of manifest.artifacts) {
-			const digest = createHash("sha256")
-				.update(readFileSync(join(PKG_ROOT, artifact.path)))
-				.digest("hex")
+			const digest = hash("sha256", readFileSync(join(PKG_ROOT, artifact.path)), "hex")
 			expect(digest).toBe(artifact.sha256)
 		}
 	})
@@ -704,7 +876,7 @@ describe("Claude upstream request parity", () => {
 			const verified = await verifyClaudeUpstreamArtifacts({ write: false })
 			expect(verified.version).toBe(CLAUDE_CODE_VERSION)
 			expect(verified.systemBlocksVerified).toBe(2)
-			expect(verified.modelSystemsVerified).toBe(3)
+			expect(verified.modelSystemsVerified).toBe(4)
 			expect(verified.toolsVerified).toBeGreaterThanOrEqual(4)
 		},
 		120_000

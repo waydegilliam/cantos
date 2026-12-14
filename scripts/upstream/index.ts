@@ -20,11 +20,8 @@ export {
 } from "./facts.ts"
 export {
 	type CapturedHttpRequest,
-	DARWIN_BASH_CONTAINERS_BULLET,
-	DARWIN_BASH_HEREDOC_PARAGRAPH,
 	decodeJsonRequestBody,
 	isPlainRecord,
 	normalizeCapturedRequest,
-	type NormalizeRequestOptions,
-	stripDarwinBashNotices
+	type NormalizeRequestOptions
 } from "./normalize.ts"

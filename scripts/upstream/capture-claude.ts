@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process"
-import { mkdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 
 import {
@@ -15,6 +15,20 @@ import {
 
 const CLAUDE_PARITY_PROMPT = "Run the steps."
 const CLAUDE_PARITY_TOOLS = "Bash,Read,Edit,Write"
+const BASH_PLATFORM_PATH = resolve(import.meta.dirname, "../../packages/harness-claude/prompts/bash-platform.json")
+
+/** Reads macOS-only Bash tool notices from the pinned `prompts/bash-platform.json` artifact. */
+function readDarwinBashNotices(): readonly string[] {
+	const parsed: unknown = JSON.parse(readFileSync(BASH_PLATFORM_PATH, "utf8"))
+	if (!isPlainRecord(parsed) || !isPlainRecord(parsed.darwin)) {
+		throw new TypeError("prompts/bash-platform.json must contain a darwin object")
+	}
+	const { heredoc, containers } = parsed.darwin
+	if (typeof heredoc !== "string" || typeof containers !== "string") {
+		throw new TypeError("prompts/bash-platform.json darwin notices must be strings")
+	}
+	return [heredoc, containers]
+}
 
 const CLAUDE_PARITY_FILES: Readonly<Record<string, string>> = {
 	"a.txt": "hello\n",
@@ -171,6 +185,7 @@ function resolveParityStep(
 	return { name, input }
 }
 
+/** Counts how many `tool_use` blocks appear in prior assistant messages of a Messages request body. */
 function countPriorToolUses(body: Record<string, unknown>): number {
 	const { messages } = body
 	if (!Array.isArray(messages)) {
@@ -194,6 +209,7 @@ function captureSingleModel(model: string, runSteps: boolean): Promise<CapturedH
 		{ ws: "cantos-claude-ws-", cfg: "cantos-claude-cfg-" },
 		async ({ workspaceDir, configDir }) => {
 			seedParityGitWorkspace(workspaceDir)
+			const stripText = readDarwinBashNotices()
 			const captured: CapturedHttpRequest[] = []
 			const { server, port } = await listenLocal(async (req, res) => {
 				const { pathname } = new URL(req.url ?? "/", "http://127.0.0.1")
@@ -201,7 +217,8 @@ function captureSingleModel(model: string, runSteps: boolean): Promise<CapturedH
 					const recorded = await recordCapturedRequest(req, captured.length + 1, {
 						cwd: workspaceDir,
 						configDir,
-						scrubHost: true
+						scrubHost: true,
+						stripText
 					})
 					captured.push(recorded)
 					const stepIndex = countPriorToolUses(recorded.body)
@@ -329,6 +346,8 @@ export {
 	captureClaudeUpstreamRequests,
 	CLAUDE_PARITY_MODELS,
 	CLAUDE_PARITY_PROMPT,
+	countPriorToolUses,
+	readDarwinBashNotices,
 	resolveParityStep,
 	seedParityGitWorkspace
 }

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto"
+import { hash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 
 import { type CapturedHttpRequest, isPlainRecord } from "./normalize.ts"
@@ -52,7 +52,7 @@ function stableJson(value: unknown): string {
 
 function digestValue(value: unknown): string {
 	const text = typeof value === "string" ? value : stableJson(value)
-	return createHash("sha256").update(text, "utf8").digest("hex").slice(0, 12)
+	return hash("sha256", text, "hex").slice(0, 12)
 }
 
 function shortValue(value: unknown): string {

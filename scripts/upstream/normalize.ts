@@ -15,6 +15,7 @@ interface NormalizeRequestOptions {
 	configDir?: string
 	today?: string
 	scrubHost?: boolean
+	stripText?: readonly string[]
 }
 
 const TRANSPORT_NOISE_HEADERS = new Set([
@@ -38,19 +39,6 @@ const HOST_ENV_LINE_PATTERN = /\n - (?<label>Platform|Shell|OS Version): [^\n]*/
 const ENVIRONMENT_DATE_PATTERN = /(?<prefix>Today's date is (?:now )?)\d{4}-\d{2}-\d{2}/gu
 const RECENT_COMMIT_PATTERN = /(?<prefix>Recent commits:\n)[0-9a-f]{7,}/gu
 const DEVICE_ID_JSON_PATTERN = /(?<prefix>"device_id":")[0-9a-f]{64}(?<suffix>")/gu
-
-/** MacOS-only heredoc warning injected by Claude Code into the Bash tool description on darwin. */
-const DARWIN_BASH_HEREDOC_PARAGRAPH =
-	"\n\nThis tool runs macOS's /bin/bash (version 3.2), too old to run a heredoc inside `$(...)` reliably. Never write `\"$(cat <<'EOF' … EOF)\"`, even where other instructions show it. Pass multi-line text on stdin (`git commit -F - <<'EOF'`, `gh pr create --body-file - <<'EOF'`) and end the command at `EOF`: run what follows as a separate call. Where a command cannot read stdin, or a skill refuses those options, use one single-quoted string, writing each `'` as `'\\''`."
-
-/** MacOS-only TCC Containers search note injected by Claude Code into the Bash tool description on darwin. */
-const DARWIN_BASH_CONTAINERS_BULLET =
-	"\n- `find`, `grep` and the built-in `rg` each skip `~/Library/Containers` and `~/Library/Group Containers` (other apps' data) unless its own arguments name one, so a plain search from above says nothing about them. This is no safeguard: `find -exec`, `-delete`, `-print0`, `grep -Z`, `--null` and others still go in."
-
-/** Removes macOS-specific notices from Claude Code's Bash tool description so captures stay cross-platform. */
-function stripDarwinBashNotices(text: string): string {
-	return text.replace(DARWIN_BASH_HEREDOC_PARAGRAPH, "").replace(DARWIN_BASH_CONTAINERS_BULLET, "")
-}
 
 /** Returns true when `value` is a non-null, non-array plain object record. */
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -94,13 +82,7 @@ interface NormalizeContext {
 	pathReplacements: readonly [string, string][]
 	dates: readonly string[]
 	scrubHost: boolean
-}
-
-function formatLocalIsoDate(now: Date): string {
-	const year = String(now.getFullYear()).padStart(4, "0")
-	const month = String(now.getMonth() + 1).padStart(2, "0")
-	const day = String(now.getDate()).padStart(2, "0")
-	return `${year}-${month}-${day}`
+	stripText: readonly string[]
 }
 
 function buildNormalizeContext(opts: NormalizeRequestOptions): NormalizeContext {
@@ -123,13 +105,18 @@ function buildNormalizeContext(opts: NormalizeRequestOptions): NormalizeContext 
 	if (opts.today === undefined) {
 		const now = new Date()
 		const utcDate = now.toISOString().slice(0, 10)
-		const localDate = formatLocalIsoDate(now)
+		const localDate = new Intl.DateTimeFormat("en-CA").format(now)
 		dates = localDate === utcDate ? [utcDate] : [utcDate, localDate]
 	} else if (opts.today.length > 0) {
 		dates = [opts.today]
 	}
 
-	return { pathReplacements, dates, scrubHost: opts.scrubHost === true }
+	return {
+		pathReplacements,
+		dates,
+		scrubHost: opts.scrubHost === true,
+		stripText: opts.stripText ?? []
+	}
 }
 
 function normalizeStringValue(value: string, ctx: NormalizeContext, replaceDate: boolean): string {
@@ -142,7 +129,11 @@ function normalizeStringValue(value: string, ctx: NormalizeContext, replaceDate:
 		out = out.replaceAll(ENVIRONMENT_DATE_PATTERN, "$<prefix><date>")
 		out = out.replaceAll(RECENT_COMMIT_PATTERN, "$<prefix><commit>")
 		out = out.replaceAll(DEVICE_ID_JSON_PATTERN, "$<prefix><device-id>$<suffix>")
-		out = stripDarwinBashNotices(out)
+	}
+	for (const snippet of ctx.stripText) {
+		if (snippet.length > 0) {
+			out = out.replaceAll(snippet, "")
+		}
 	}
 	out = out.replaceAll(UUID_PATTERN, "<uuid>")
 	if (replaceDate) {
@@ -215,12 +206,5 @@ function normalizeCapturedRequest(req: CapturedHttpRequest, opts: NormalizeReque
 	}
 }
 
-export {
-	DARWIN_BASH_CONTAINERS_BULLET,
-	DARWIN_BASH_HEREDOC_PARAGRAPH,
-	decodeJsonRequestBody,
-	isPlainRecord,
-	normalizeCapturedRequest,
-	stripDarwinBashNotices
-}
+export { decodeJsonRequestBody, isPlainRecord, normalizeCapturedRequest }
 export type { CapturedHttpRequest, NormalizeRequestOptions }

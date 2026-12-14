@@ -9,8 +9,6 @@ import {
 	assertRequestParity,
 	type CapturedHttpRequest,
 	captureFetchRequest,
-	DARWIN_BASH_CONTAINERS_BULLET,
-	DARWIN_BASH_HEREDOC_PARAGRAPH,
 	decodeJsonRequestBody,
 	diffCapturedRequests,
 	diffParityFacts,
@@ -304,7 +302,9 @@ describe("upstream request parity normalization and diffing", () => {
 		}
 	})
 
-	it("scrubs host-volatile fields (OS/shell/commit/device_id/macOS Bash notes/stainless headers) and non-alphanumeric cwd slugs", () => {
+	it("scrubs host-volatile fields (OS/shell/commit/device_id/stainless headers), custom stripText snippets, and non-alphanumeric cwd slugs", () => {
+		const noticeA = "\n\nPlatform-specific heredoc notice."
+		const noticeB = "\n- Platform-specific containers bullet."
 		const normalized = normalizeCapturedRequest(
 			{
 				round: 1,
@@ -320,10 +320,10 @@ describe("upstream request parity normalization and diffing", () => {
 					env: "# Environment\n - Platform: darwin\n - Shell: zsh\n - OS Version: Darwin 27.0.0\nToday's date is 2026-11-30.",
 					git: "Recent commits:\n811acbc init",
 					user_id: JSON.stringify({ device_id: "a".repeat(64), session_id: "s1" }),
-					bash: `Executes a bash command.${DARWIN_BASH_HEREDOC_PARAGRAPH}\n\n- item${DARWIN_BASH_CONTAINERS_BULLET}\n- next`
+					bash: `Executes a bash command.${noticeA}\n\n- item${noticeB}\n- next`
 				}
 			},
-			{ cwd: "/private/var/folders/cs/_km3_temp/work", scrubHost: true }
+			{ cwd: "/private/var/folders/cs/_km3_temp/work", scrubHost: true, stripText: [noticeA, noticeB] }
 		)
 
 		expect(normalized.headers).toEqual({

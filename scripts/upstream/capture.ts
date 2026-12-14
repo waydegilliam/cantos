@@ -106,6 +106,7 @@ interface RecordCapturedOptions {
 	cwd: string
 	configDir: string
 	scrubHost?: boolean
+	stripText?: readonly string[]
 }
 
 async function recordCapturedRequest(
@@ -250,6 +251,7 @@ interface CaptureFetchOptions {
 	round: number
 	cwd?: string
 	scrubHost?: boolean
+	stripText?: readonly string[]
 }
 
 function captureFetchRequest(
@@ -270,7 +272,7 @@ function captureFetchRequest(
 			headers,
 			body
 		},
-		{ cwd: opts.cwd, scrubHost: opts.scrubHost }
+		{ cwd: opts.cwd, scrubHost: opts.scrubHost, stripText: opts.stripText }
 	)
 	return { url: urlStr, headers, rawBody, normalized }
 }
