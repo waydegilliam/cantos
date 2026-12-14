@@ -1,173 +1,333 @@
-import { writeFileSync } from "node:fs"
-import type { ServerResponse } from "node:http"
-import { join, resolve } from "node:path"
+import { execFileSync } from "node:child_process"
+import { mkdirSync, writeFileSync } from "node:fs"
+import { dirname, join, resolve } from "node:path"
 
 import {
 	type CapturedHttpRequest,
+	isPlainRecord,
 	listenLocal,
 	readCliVersion,
 	recordCapturedRequest,
-	runCaptureScript,
 	runCli,
 	runWithCaptureDirs,
-	type UpstreamRequestFixture,
 	writeSseResponse
 } from "./index.ts"
 
-const CLAUDE_MODEL = "claude-opus-5-5"
-const CLAUDE_PROMPT = "Change world to cantos in hello.txt"
+const CLAUDE_PARITY_PROMPT = "Run the steps."
+const CLAUDE_PARITY_TOOLS = "Bash,Read,Edit,Write"
 
-const CLAUDE_CAPTURE_FLAGS = [
-	"-p",
-	CLAUDE_PROMPT,
-	"--model",
-	CLAUDE_MODEL,
-	"--no-session-persistence",
-	"--setting-sources",
-	"",
-	"--strict-mcp-config",
-	"--no-chrome",
-	"--disable-slash-commands",
-	"--exclude-dynamic-system-prompt-sections",
-	"--dangerously-skip-permissions",
-	"--tools",
-	"Bash,Read,Edit,Write"
+const CLAUDE_PARITY_FILES: Readonly<Record<string, string>> = {
+	"a.txt": "hello\n",
+	"c.txt": "x\n"
+}
+
+const CLAUDE_PARITY_SCRIPT: readonly (readonly [string, Record<string, unknown>])[] = [
+	["Bash", { command: "echo hi", description: "Print hi" }],
+	["Bash", { command: "true", description: "No output" }],
+	["Read", { file_path: "<cwd>/a.txt" }],
+	["Edit", { file_path: "<cwd>/a.txt", old_string: "hello", new_string: "bye" }],
+	["Edit", { file_path: "<cwd>/c.txt", old_string: "x", new_string: "y" }],
+	["Edit", { file_path: "<cwd>/c.txt", old_string: "nonexistent", new_string: "z" }],
+	["Bash", { command: "cd sub && pwd", description: "Enter sub" }],
+	["Bash", { command: "pwd", description: "Show directory" }],
+	["Bash", { command: "cd /tmp && pwd", description: "Leave workspace" }],
+	["Bash", { command: "exit 3", description: "Fail" }],
+	["Write", { file_path: "<cwd>/b.txt", content: "new\n" }],
+	["Write", { file_path: "<cwd>/b.txt", content: "updated\n" }]
 ]
+
+const CLAUDE_PARITY_MODELS: readonly { readonly model: string; readonly steps: boolean }[] = [
+	{ model: "claude-opus-5-5", steps: true },
+	{ model: "claude-sonnet-5-5", steps: false }
+]
+
+type ClaudeStubBlock =
+	| { type: "text"; text: string }
+	| { type: "tool_use"; id: string; name: string; input: Record<string, unknown> }
+
+interface ClaudeSseReplyOptions {
+	model: string
+	blocks: readonly ClaudeStubBlock[]
+	stopReason: "tool_use" | "end_turn"
+	counter: number
+}
+
+interface ClaudeModelCapture {
+	steps: boolean
+	requests: CapturedHttpRequest[]
+}
+
+/** Multi-model upstream request parity fixture written to `packages/harness-claude/upstream/requests.json`. */
+interface ClaudeParityFixture {
+	harness: "claude"
+	cliVersion: string
+	prompt: string
+	tools: string
+	files: Record<string, string>
+	script: [string, Record<string, unknown>][]
+	models: Record<string, ClaudeModelCapture>
+}
+
+const JSON_NULL: unknown = JSON.parse("null")
 
 function claudeFrame(event: string, data: Record<string, unknown>): string {
 	return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
 }
 
-function writeClaudeRoundOne(res: ServerResponse, model: string, workspaceDir: string): void {
-	const editInput = JSON.stringify({
-		file_path: join(workspaceDir, "hello.txt"),
-		old_string: "world",
-		new_string: "cantos"
-	})
-	writeSseResponse(res, [
+/** Builds deterministic Anthropic Messages SSE frames for a stubbed assistant turn. */
+function buildClaudeSseFrames(opts: ClaudeSseReplyOptions): string[] {
+	const frames: string[] = [
 		claudeFrame("message_start", {
 			type: "message_start",
 			message: {
-				id: "msg_conformance_1",
+				id: `msg_${String(opts.counter).padStart(3, "0")}`,
 				type: "message",
 				role: "assistant",
-				model,
+				model: opts.model,
 				content: [],
+				stop_reason: JSON_NULL,
+				stop_sequence: JSON_NULL,
 				usage: { input_tokens: 100, output_tokens: 1 }
 			}
-		}),
-		claudeFrame("content_block_start", {
-			type: "content_block_start",
-			index: 0,
-			content_block: { type: "tool_use", id: "toolu_conformance_1", name: "Edit", input: {} }
-		}),
-		claudeFrame("content_block_delta", {
-			type: "content_block_delta",
-			index: 0,
-			delta: { type: "input_json_delta", partial_json: editInput }
-		}),
-		claudeFrame("content_block_stop", { type: "content_block_stop", index: 0 }),
+		})
+	]
+	for (const [index, block] of opts.blocks.entries()) {
+		if (block.type === "text") {
+			frames.push(
+				claudeFrame("content_block_start", {
+					type: "content_block_start",
+					index,
+					content_block: { type: "text", text: "" }
+				}),
+				claudeFrame("content_block_delta", {
+					type: "content_block_delta",
+					index,
+					delta: { type: "text_delta", text: block.text }
+				}),
+				claudeFrame("content_block_stop", { type: "content_block_stop", index })
+			)
+		} else {
+			frames.push(
+				claudeFrame("content_block_start", {
+					type: "content_block_start",
+					index,
+					content_block: { type: "tool_use", id: block.id, name: block.name, input: {} }
+				}),
+				claudeFrame("content_block_delta", {
+					type: "content_block_delta",
+					index,
+					delta: { type: "input_json_delta", partial_json: JSON.stringify(block.input) }
+				}),
+				claudeFrame("content_block_stop", { type: "content_block_stop", index })
+			)
+		}
+	}
+	frames.push(
 		claudeFrame("message_delta", {
 			type: "message_delta",
-			delta: { stop_reason: "tool_use" },
-			usage: { output_tokens: 25 }
-		}),
-		claudeFrame("message_stop", { type: "message_stop" })
-	])
-}
-
-function writeClaudeRoundTwo(res: ServerResponse, model: string): void {
-	writeSseResponse(res, [
-		claudeFrame("message_start", {
-			type: "message_start",
-			message: {
-				id: "msg_conformance_2",
-				type: "message",
-				role: "assistant",
-				model,
-				content: [],
-				usage: { input_tokens: 140, output_tokens: 1 }
-			}
-		}),
-		claudeFrame("content_block_start", {
-			type: "content_block_start",
-			index: 0,
-			content_block: { type: "text", text: "" }
-		}),
-		claudeFrame("content_block_delta", {
-			type: "content_block_delta",
-			index: 0,
-			delta: { type: "text_delta", text: "Updated hello.txt." }
-		}),
-		claudeFrame("content_block_stop", { type: "content_block_stop", index: 0 }),
-		claudeFrame("message_delta", {
-			type: "message_delta",
-			delta: { stop_reason: "end_turn" },
+			delta: { stop_reason: opts.stopReason, stop_sequence: JSON_NULL },
 			usage: { output_tokens: 10 }
 		}),
 		claudeFrame("message_stop", { type: "message_stop" })
-	])
+	)
+	return frames
 }
 
-/**
- * Captures a deterministic 2-round `Edit` tool turn from the pinned `claude` CLI.
- *
- * Points `claude` at an ephemeral `127.0.0.1` stub server with a dummy API key
- * so upstream request fixtures can be refreshed or verified offline without credentials.
- */
-function captureClaudeUpstreamRequests(): Promise<UpstreamRequestFixture> {
+/** Seeds an isolated temporary git repository matching the parity fixture workspace. */
+function seedParityGitWorkspace(workspaceDir: string): void {
+	mkdirSync(join(workspaceDir, "sub"), { recursive: true })
+	for (const [name, content] of Object.entries(CLAUDE_PARITY_FILES)) {
+		writeFileSync(join(workspaceDir, name), content, "utf8")
+	}
+	const gitEnv: NodeJS.ProcessEnv = {
+		...process.env,
+		GIT_CONFIG_GLOBAL: "/dev/null",
+		GIT_CONFIG_NOSYSTEM: "1"
+	}
+	execFileSync("git", ["init", "-q", "-b", "master"], { cwd: workspaceDir, env: gitEnv })
+	execFileSync("git", ["add", "-A"], { cwd: workspaceDir, env: gitEnv })
+	execFileSync("git", ["-c", "user.name=parity", "-c", "user.email=parity@example.com", "commit", "-qm", "init"], {
+		cwd: workspaceDir,
+		env: gitEnv
+	})
+}
+
+/** Resolves step `index` of the parity tool script against `workspaceDir`. */
+function resolveParityStep(
+	index: number,
+	workspaceDir: string
+): { name: string; input: Record<string, unknown> } | undefined {
+	const entry = CLAUDE_PARITY_SCRIPT[index]
+	if (entry === undefined) {
+		return undefined
+	}
+	const [name, rawInput] = entry
+	const input: Record<string, unknown> = {}
+	for (const [key, value] of Object.entries(rawInput)) {
+		input[key] = typeof value === "string" ? value.replaceAll("<cwd>", workspaceDir) : value
+	}
+	return { name, input }
+}
+
+function countPriorToolUses(body: Record<string, unknown>): number {
+	const { messages } = body
+	if (!Array.isArray(messages)) {
+		return 0
+	}
+	let count = 0
+	for (const msg of messages) {
+		if (isPlainRecord(msg) && msg.role === "assistant" && Array.isArray(msg.content)) {
+			for (const block of msg.content) {
+				if (isPlainRecord(block) && block.type === "tool_use") {
+					count += 1
+				}
+			}
+		}
+	}
+	return count
+}
+
+function captureSingleModel(model: string, runSteps: boolean): Promise<CapturedHttpRequest[]> {
 	return runWithCaptureDirs(
 		{ ws: "cantos-claude-ws-", cfg: "cantos-claude-cfg-" },
 		async ({ workspaceDir, configDir }) => {
-			writeFileSync(join(workspaceDir, "hello.txt"), "hello world\n", "utf8")
+			seedParityGitWorkspace(workspaceDir)
 			const captured: CapturedHttpRequest[] = []
 			const { server, port } = await listenLocal(async (req, res) => {
-				if (req.method === "POST" && new URL(req.url ?? "/", "http://127.0.0.1").pathname === "/v1/messages") {
-					captured.push(
-						await recordCapturedRequest(req, captured.length + 1, { cwd: workspaceDir, configDir })
-					)
-					if (captured.length === 1) {
-						writeClaudeRoundOne(res, CLAUDE_MODEL, workspaceDir)
-					} else {
-						writeClaudeRoundTwo(res, CLAUDE_MODEL)
-					}
+				const { pathname } = new URL(req.url ?? "/", "http://127.0.0.1")
+				if (req.method === "POST" && pathname === "/v1/messages") {
+					const recorded = await recordCapturedRequest(req, captured.length + 1, {
+						cwd: workspaceDir,
+						configDir,
+						scrubHost: true
+					})
+					captured.push(recorded)
+					const stepIndex = countPriorToolUses(recorded.body)
+					const step = runSteps ? resolveParityStep(stepIndex, workspaceDir) : undefined
+					const frames =
+						step === undefined
+							? buildClaudeSseFrames({
+									model,
+									blocks: [{ type: "text", text: "Done." }],
+									stopReason: "end_turn",
+									counter: captured.length
+								})
+							: buildClaudeSseFrames({
+									model,
+									blocks: [
+										{
+											type: "tool_use",
+											id: `toolu_${String(stepIndex).padStart(2, "0")}`,
+											name: step.name,
+											input: step.input
+										}
+									],
+									stopReason: "tool_use",
+									counter: captured.length
+								})
+					writeSseResponse(res, frames)
 					return
 				}
 				res.writeHead(200, { "content-type": "application/json" })
-				res.end("{}")
+				res.end(JSON.stringify({ input_tokens: 10 }))
 			})
 			try {
-				await runCli("claude", CLAUDE_CAPTURE_FLAGS, {
-					cwd: workspaceDir,
-					env: {
-						...process.env,
-						ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`,
-						ANTHROPIC_API_KEY: "sk-ant-parity-dummy",
-						CLAUDE_CONFIG_DIR: configDir,
-						CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
-						DISABLE_TELEMETRY: "1"
-					},
-					timeoutMs: 30_000
-				})
+				await runCli(
+					"claude",
+					[
+						"-p",
+						CLAUDE_PARITY_PROMPT,
+						"--model",
+						model,
+						"--no-session-persistence",
+						"--output-format",
+						"json",
+						"--setting-sources",
+						"",
+						"--settings",
+						"{}",
+						"--strict-mcp-config",
+						"--mcp-config",
+						'{"mcpServers":{}}',
+						"--no-chrome",
+						"--disable-slash-commands",
+						"--exclude-dynamic-system-prompt-sections",
+						"--dangerously-skip-permissions",
+						"--tools",
+						CLAUDE_PARITY_TOOLS
+					],
+					{
+						cwd: workspaceDir,
+						env: {
+							PATH: process.env.PATH,
+							HOME: configDir,
+							TERM: "dumb",
+							SHELL: "/bin/bash",
+							LANG: "C.UTF-8",
+							GIT_CONFIG_GLOBAL: "/dev/null",
+							GIT_CONFIG_NOSYSTEM: "1",
+							ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`,
+							ANTHROPIC_API_KEY: "sk-ant-parity-dummy",
+							CLAUDE_CONFIG_DIR: configDir,
+							CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+							CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+							DISABLE_AUTOUPDATER: "1",
+							DISABLE_TELEMETRY: "1"
+						},
+						timeoutMs: 60_000
+					}
+				)
 			} finally {
 				server.close()
 			}
-			return {
-				harness: "claude",
-				cliVersion: readCliVersion("claude"),
-				model: CLAUDE_MODEL,
-				prompt: CLAUDE_PROMPT,
-				captureFlags: [...CLAUDE_CAPTURE_FLAGS],
-				requests: captured
-			}
+			return captured
 		}
 	)
 }
 
-await runCaptureScript({
-	scriptPath: import.meta.filename,
-	outPath: resolve(import.meta.dirname, "../../packages/harness-claude/upstream/requests.json"),
-	capture: captureClaudeUpstreamRequests
-})
+/**
+ * Captures deterministic multi-model, multi-round traffic from the pinned `claude` CLI.
+ *
+ * Points `claude` at an ephemeral `127.0.0.1` stub server with a dummy API key
+ * inside isolated temporary git workspaces so fixtures can be refreshed and
+ * verified identically on macOS and Linux CI without credentials.
+ */
+async function captureClaudeUpstreamRequests(): Promise<ClaudeParityFixture> {
+	const models: Record<string, ClaudeModelCapture> = {}
+	for (const entry of CLAUDE_PARITY_MODELS) {
+		models[entry.model] = {
+			steps: entry.steps,
+			requests: await captureSingleModel(entry.model, entry.steps)
+		}
+	}
+	return {
+		harness: "claude",
+		cliVersion: readCliVersion("claude"),
+		prompt: CLAUDE_PARITY_PROMPT,
+		tools: CLAUDE_PARITY_TOOLS,
+		files: { ...CLAUDE_PARITY_FILES },
+		script: CLAUDE_PARITY_SCRIPT.map(([name, input]) => [name, { ...input }]),
+		models
+	}
+}
 
-export { captureClaudeUpstreamRequests }
+const OUT_PATH = resolve(import.meta.dirname, "../../packages/harness-claude/upstream/requests.json")
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === resolve(import.meta.filename)) {
+	const fixture = await captureClaudeUpstreamRequests()
+	mkdirSync(dirname(OUT_PATH), { recursive: true })
+	writeFileSync(OUT_PATH, `${JSON.stringify(fixture, undefined, "\t")}\n`, "utf8")
+	const summary = Object.entries(fixture.models)
+		.map(([model, data]) => `${model}:${data.requests.length}r`)
+		.join(", ")
+	console.log(`Captured claude (${fixture.cliVersion}) [${summary}] -> ${OUT_PATH}`)
+}
+
+export {
+	buildClaudeSseFrames,
+	captureClaudeUpstreamRequests,
+	CLAUDE_PARITY_MODELS,
+	CLAUDE_PARITY_PROMPT,
+	resolveParityStep,
+	seedParityGitWorkspace
+}
+export type { ClaudeParityFixture }

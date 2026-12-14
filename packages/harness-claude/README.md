@@ -53,8 +53,8 @@ Every wire-level divergence from real `claude` `2.1.346` is tracked in
 [`upstream/differences.json`](upstream/differences.json) (value-pinned with `{ reason, upstream, emulated }`) and
 enforced bidirectionally in [`tests/request-parity.test.ts`](tests/request-parity.test.ts):
 
-- Any **undocumented**, **changed**, or **stale** header, parameter, system-block, tool-schema, cache-marker, or
-  message difference fails `pnpm test`.
+- Any **undocumented**, **changed**, or **stale** header, parameter, system-block, tool-schema, cache-marker, or message
+  difference fails `pnpm test`.
 
 ```bash
 # Offline request parity tests (zero network, no CLI or credentials needed)

@@ -102,10 +102,16 @@ async function listenLocal(handler: (req: IncomingMessage, res: ServerResponse) 
  * Applies the same normalization pipeline used by offline request parity comparisons so
  * live-captured requests diff cleanly against committed upstream fixtures.
  */
+interface RecordCapturedOptions {
+	cwd: string
+	configDir: string
+	scrubHost?: boolean
+}
+
 async function recordCapturedRequest(
 	req: IncomingMessage,
 	round: number,
-	opts: { cwd: string; configDir: string }
+	opts: RecordCapturedOptions
 ): Promise<CapturedHttpRequest> {
 	const url = new URL(req.url ?? "/", "http://127.0.0.1")
 	const headers: Record<string, string> = {}
@@ -240,10 +246,16 @@ interface CapturedFetchRequest {
  * normalized `CapturedHttpRequest` so request parity suites can verify both upstream
  * parity and wire-level encoding invariants without duplicating fetch shims.
  */
+interface CaptureFetchOptions {
+	round: number
+	cwd?: string
+	scrubHost?: boolean
+}
+
 function captureFetchRequest(
 	input: Parameters<typeof fetch>[0],
 	init: RequestInit | undefined,
-	opts: { round: number; cwd?: string }
+	opts: CaptureFetchOptions
 ): CapturedFetchRequest {
 	const urlStr = input instanceof Request ? input.url : String(input)
 	const url = new URL(urlStr)
@@ -258,7 +270,7 @@ function captureFetchRequest(
 			headers,
 			body
 		},
-		{ cwd: opts.cwd }
+		{ cwd: opts.cwd, scrubHost: opts.scrubHost }
 	)
 	return { url: urlStr, headers, rawBody, normalized }
 }

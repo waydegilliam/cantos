@@ -11,11 +11,13 @@ upstream CLI against a local `127.0.0.1` stub server (dummy API key, zero extern
 During `pnpm test` (100% offline, no CLIs or credentials required), each harness's `tests/request-parity.test.ts`:
 
 1. Runs the emulated adapter on the exact same scripted multi-round tool turn via a capturing `fetchImpl`.
-2. Diffs every normalized endpoint path, header, top-level parameter, system/instructions block, tool schema, and
-   message/input item against `upstream/requests.json`.
-3. Runs `assertRequestParity(diffs, differences)` against `upstream/differences.json`:
-    - **Undocumented difference → fails the test** (prevents silent drift).
-    - **Stale allowlist entry → fails the test** (forces removing entries once parity is achieved).
+2. Compares every normalized endpoint path, header, top-level parameter, system/instructions block, tool schema, cache
+   marker placement, prefix immutability across rounds, and message/input item against `upstream/requests.json`.
+3. Enforces a bidirectional allowlist against `upstream/differences.json` (`assertFactParity` with value-pinned
+   `{ reason, upstream, emulated }` entries for Claude; `assertRequestParity` for Codex):
+    - **Undocumented difference (`+`) → fails the test** (prevents silent drift).
+    - **Changed difference (`~`) → fails the test** (catches upstream or emulated drift even inside allowed keys).
+    - **Stale allowlist entry (`-`) → fails the test** (forces removing entries once parity is achieved).
 
 Note: `.prettierignore` at the repo root ignores each harness's `prompts/**` and `tools/**` directories so vendored
 upstream prompt and tool text keeps its exact formatting and stays byte-for-byte identical.
@@ -30,6 +32,10 @@ mise run //packages/harness-codex:upstream:request-parity
 # Live drift checks against Mise-pinned CLIs (localhost stub + dummy key)
 mise run //packages/harness-claude:upstream:request-parity:live
 mise run //packages/harness-codex:upstream:request-parity:live
+
+# Verify or refresh Claude vendored system/tool/bash-first artifacts against Mise-pinned claude
+mise run //packages/harness-claude:upstream:verify
+mise run //packages/harness-claude:upstream:refresh-artifacts
 
 # Refresh upstream/requests.json fixtures locally using each harness's Mise-pinned CLI
 mise run //packages/harness-claude:upstream:capture
