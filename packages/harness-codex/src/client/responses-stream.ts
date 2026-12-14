@@ -1,0 +1,102 @@
+import type { CodexResponseResult, CodexStreamCallbacks, CodexToolCall } from "#/client/responses.ts"
+import { z } from "zod"
+
+import type { ResponseUsage } from "@cantos/core"
+
+const TURN_STATE_HEADER = "x-codex-turn-state"
+
+const UsageSchema = z.object({
+	input_tokens: z.number().optional(),
+	output_tokens: z.number().optional(),
+	input_tokens_details: z.object({ cached_tokens: z.number().optional() }).optional()
+})
+
+const OutputItemSchema = z.object({
+	type: z.string().optional(),
+	call_id: z.string().optional(),
+	id: z.string().optional(),
+	name: z.string().optional(),
+	arguments: z.string().optional(),
+	input: z.string().optional()
+})
+
+const CodexEventSchema = z.looseObject({
+	type: z.string().optional(),
+	headers: z.record(z.string(), z.string()).optional(),
+	delta: z.string().optional(),
+	item: OutputItemSchema.optional(),
+	response: z.object({ usage: UsageSchema.optional() }).optional(),
+	error: z.unknown().optional()
+})
+
+type ParsedCodexEvent = z.infer<typeof CodexEventSchema>
+
+interface CodexAccumulatorState {
+	turnState?: string
+	outputText: string
+	reasoningText: string
+	toolCalls: CodexToolCall[]
+	usage: ResponseUsage
+	callbacks?: CodexStreamCallbacks
+}
+
+function handleOutputItemDone(state: CodexAccumulatorState, item: z.infer<typeof OutputItemSchema> | undefined): void {
+	if (item === undefined) {
+		return
+	}
+	const callId = item.call_id ?? item.id ?? ""
+	const name = item.name ?? ""
+	if (item.type === "function_call") {
+		state.toolCalls.push({ kind: "function", callId, name, rawInput: item.arguments ?? "{}" })
+	} else if (item.type === "custom_tool_call") {
+		state.toolCalls.push({ kind: "custom", callId, name, rawInput: item.input ?? "" })
+	}
+}
+
+function applyCodexEvent(state: CodexAccumulatorState, event: ParsedCodexEvent): boolean {
+	if (event.type === "response.output_text.delta" && event.delta !== undefined) {
+		state.outputText += event.delta
+		state.callbacks?.onTextDelta?.(event.delta)
+		return false
+	}
+	if (event.type === "response.reasoning_summary_text.delta" && event.delta !== undefined) {
+		state.reasoningText += event.delta
+		state.callbacks?.onReasoningDelta?.(event.delta)
+		return false
+	}
+	if (event.type === "response.metadata" && event.headers !== undefined) {
+		state.turnState = new Headers(event.headers).get(TURN_STATE_HEADER) ?? state.turnState
+	} else if (event.type === "response.output_item.done") {
+		handleOutputItemDone(state, event.item)
+	} else if (event.type === "response.completed") {
+		const respUsage = event.response?.usage
+		if (respUsage !== undefined) {
+			state.usage.input_tokens = respUsage.input_tokens
+			state.usage.output_tokens = respUsage.output_tokens
+			state.usage.cached_tokens = respUsage.input_tokens_details?.cached_tokens
+		}
+		return true
+	} else if (event.type === "error" || event.type === "response.failed") {
+		throw new Error(`Codex Responses stream error: ${JSON.stringify(event.error ?? event)}`)
+	}
+	return false
+}
+
+function createEventAccumulator(callbacks?: CodexStreamCallbacks): {
+	handleRawJson: (rawJson: string) => boolean
+	result: (headerTurnState?: string) => CodexResponseResult
+} {
+	const state: CodexAccumulatorState = { outputText: "", reasoningText: "", toolCalls: [], usage: {}, callbacks }
+	return {
+		handleRawJson: (rawJson) => applyCodexEvent(state, CodexEventSchema.parse(JSON.parse(rawJson))),
+		result: (headerTurnState) => ({
+			turnState: state.turnState ?? headerTurnState,
+			outputText: state.outputText,
+			reasoningText: state.reasoningText,
+			toolCalls: state.toolCalls,
+			usage: state.usage
+		})
+	}
+}
+
+export { createEventAccumulator, TURN_STATE_HEADER }
