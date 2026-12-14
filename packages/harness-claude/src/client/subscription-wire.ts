@@ -3,7 +3,7 @@ import { hash, randomBytes, randomInt } from "node:crypto"
 
 import { isPlainRecord } from "@cantos/harness-runtime"
 
-const CLAUDE_CODE_VERSION = "2.1.325"
+const CLAUDE_CODE_VERSION = "2.1.346"
 const CLAUDE_IDENTITY = "You are a Claude agent, built on Anthropic's Claude Agent SDK."
 const BILLING_PREFIX = "x-anthropic-billing-header:"
 const CCH_PLACEHOLDER = "cch=00000"
@@ -19,8 +19,8 @@ interface SystemBlock {
 }
 
 interface ClaudeMessageLike {
-	role: "user" | "assistant"
-	content: readonly { readonly type: string; readonly text?: string }[]
+	role: "user" | "assistant" | "system"
+	content: string | readonly { readonly type: string; readonly text?: string }[]
 }
 
 /**
@@ -81,8 +81,13 @@ function encodeSubscriptionWireBody(
 	opts: { sessionId: string; accountUuid?: string }
 ): string {
 	const firstUser = messages.find((msg) => msg.role === "user")
-	const firstText =
-		firstUser?.content.find((block) => block.type === "text" && typeof block.text === "string")?.text ?? ""
+	let firstText = ""
+	if (typeof firstUser?.content === "string") {
+		firstText = firstUser.content
+	} else if (firstUser !== undefined) {
+		firstText =
+			firstUser.content.find((block) => block.type === "text" && typeof block.text === "string")?.text ?? ""
+	}
 	const selected = String.fromCodePoint(
 		...[4, 7, 20].map((idx) => (idx < firstText.length ? (firstText.codePointAt(idx) ?? 48) : 48))
 	)

@@ -13,9 +13,16 @@ import { compressGzip, fetchWithRetry } from "@cantos/harness-runtime"
 const DEFAULT_MAX_TOKENS = 128_000
 const GZIP_MIN_BODY_BYTES = 4096
 
+type ClaudeEffort = "low" | "medium" | "high" | "max"
+
+interface CacheControlMarker {
+	type: "ephemeral"
+}
+
 interface ClaudeTextBlock {
 	type: "text"
 	text: string
+	cache_control?: CacheControlMarker
 }
 
 interface ClaudeThinkingBlock {
@@ -36,13 +43,15 @@ interface ClaudeToolResultBlock {
 	tool_use_id: string
 	content: string
 	is_error?: boolean
+	cache_control?: CacheControlMarker
 }
 
 type ClaudeContentBlock = ClaudeTextBlock | ClaudeThinkingBlock | ClaudeToolUseBlock | ClaudeToolResultBlock
 
 interface ClaudeMessage {
-	role: "user" | "assistant"
+	role: "user" | "assistant" | "system"
 	content: ClaudeContentBlock[]
+	output_config?: { effort: ClaudeEffort }
 }
 
 interface ClaudeToolDefinition {
@@ -72,22 +81,44 @@ interface SendClaudeMessageOptions {
 	system: readonly SystemBlock[]
 	messages: readonly ClaudeMessage[]
 	tools: readonly ClaudeToolDefinition[]
-	effort?: "low" | "medium" | "high" | "max"
+	effort?: ClaudeEffort
 	disableThinking?: boolean
 	signal?: AbortSignal
 	fetchImpl?: typeof fetch
 	callbacks?: ClaudeStreamCallbacks
 }
 
+function withTrailingCacheControl(messages: readonly ClaudeMessage[]): ClaudeMessage[] {
+	if (messages.length === 0) {
+		return []
+	}
+	const out = [...messages]
+	const lastIdx = out.length - 1
+	const last = out[lastIdx]
+	if (last === undefined || last.content.length === 0) {
+		return out
+	}
+	const lastBlockIdx = last.content.length - 1
+	const lastBlock = last.content[lastBlockIdx]
+	if (lastBlock === undefined || (lastBlock.type !== "text" && lastBlock.type !== "tool_result")) {
+		return out
+	}
+	const updatedBlocks = [...last.content]
+	updatedBlocks[lastBlockIdx] = { ...lastBlock, cache_control: { type: "ephemeral" } }
+	out[lastIdx] = { ...last, content: updatedBlocks }
+	return out
+}
+
 function buildRequestBody(options: SendClaudeMessageOptions): {
 	body: string | Uint8Array
 	extraHeaders: Record<string, string>
 } {
+	const wireMessages = withTrailingCacheControl(options.messages)
 	const payload: Record<string, unknown> & { system: readonly SystemBlock[] } = {
 		model: options.model,
 		max_tokens: DEFAULT_MAX_TOKENS,
 		system: options.system,
-		messages: options.messages,
+		messages: wireMessages,
 		tools: options.tools,
 		stream: true,
 		context_management: { edits: [{ type: "clear_thinking_20251015", keep: "all" }] },
@@ -97,7 +128,7 @@ function buildRequestBody(options: SendClaudeMessageOptions): {
 		payload.thinking = { type: "adaptive", display: "omitted" }
 	}
 	if (options.auth.mode === "subscription") {
-		const wireBody = encodeSubscriptionWireBody(payload, options.messages, {
+		const wireBody = encodeSubscriptionWireBody(payload, wireMessages, {
 			sessionId: options.sessionId,
 			accountUuid: options.auth.accountUuid
 		})
@@ -106,7 +137,7 @@ function buildRequestBody(options: SendClaudeMessageOptions): {
 		}
 		return { body: wireBody, extraHeaders: {} }
 	}
-	payload.metadata = buildSubscriptionMetadata(options.sessionId, options.auth.accountUuid)
+	payload.metadata = buildSubscriptionMetadata(options.sessionId, options.auth.accountUuid ?? "")
 	return { body: JSON.stringify(payload), extraHeaders: {} }
 }
 
@@ -156,6 +187,7 @@ async function streamClaudeMessage(options: SendClaudeMessageOptions): Promise<C
 export { streamClaudeMessage }
 export type {
 	ClaudeContentBlock,
+	ClaudeEffort,
 	ClaudeMessage,
 	ClaudeMessageResult,
 	ClaudeStreamCallbacks,

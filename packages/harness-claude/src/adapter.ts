@@ -1,14 +1,28 @@
 import { resolveClaudeCredential } from "#/client/auth.ts"
 import {
+	type ClaudeContentBlock,
+	type ClaudeEffort,
 	type ClaudeMessage,
 	type ClaudeStreamCallbacks,
 	type ClaudeToolResultBlock,
 	type ClaudeToolUseBlock,
 	streamClaudeMessage
 } from "#/client/messages.ts"
+import {
+	buildClaudeEnvironmentMessage,
+	buildGitStatusReminder,
+	formatWorkingDirectoryUpdate,
+	USER_UPDATE_NUDGE
+} from "#/environment.ts"
 import { historyToClaudeMessages } from "#/history.ts"
 import { buildClaudeSystemBlocks } from "#/prompts.ts"
-import { executeClaudeTool, getNativeClaudeTools } from "#/tools/registry.ts"
+import {
+	type ClaudeToolSessionState,
+	consumeWorkingDirectoryUpdate,
+	createClaudeToolSession,
+	executeClaudeTool,
+	getNativeClaudeTools
+} from "#/tools/registry.ts"
 import { randomUUID } from "node:crypto"
 
 import {
@@ -29,6 +43,7 @@ import {
 } from "@cantos/harness-runtime"
 
 const MAX_TOOL_ROUNDS = 48
+const SILENT_TOOL_ROUND_NUDGE_INTERVAL = 5
 
 interface ClaudeHarnessAdapterOptions {
 	fetchImpl?: typeof fetch
@@ -108,6 +123,61 @@ interface ClaudeSession {
 	system: ReturnType<typeof buildClaudeSystemBlocks>
 	tools: ReturnType<typeof getNativeClaudeTools>
 	messages: ClaudeMessage[]
+	toolSession: ClaudeToolSessionState
+	effort: ClaudeEffort
+	silentToolRounds: number
+}
+
+function resolveClaudeEffort(thinking: HarnessRunContext["thinking"]): ClaudeEffort {
+	return thinking === "low" || thinking === "medium" || thinking === "high" || thinking === "max"
+		? thinking
+		: "medium"
+}
+
+function normalizeToolUseDefaults(blocks: readonly ClaudeContentBlock[]): ClaudeContentBlock[] {
+	return blocks.map((block) => {
+		if (block.type === "tool_use" && block.name === "Edit" && !Object.hasOwn(block.input, "replace_all")) {
+			return { ...block, input: { replace_all: false, ...block.input } }
+		}
+		return block
+	})
+}
+
+function buildToolResultBlock(
+	call: ClaudeToolUseBlock,
+	result: { output: string; isError: boolean }
+): ClaudeToolResultBlock {
+	const includeIsError = result.isError || call.name === "Bash"
+	return {
+		type: "tool_result",
+		tool_use_id: call.id,
+		content: result.output,
+		...(includeIsError ? { is_error: result.isError } : {})
+	}
+}
+
+interface InitialContextOptions {
+	gitReminder?: string
+	envText: string
+	effort: ClaudeEffort
+}
+
+function attachInitialContextMessages(messages: ClaudeMessage[], opts: InitialContextOptions): void {
+	const firstUserIdx = messages.findIndex((msg) => msg.role === "user")
+	const envMessage: ClaudeMessage = {
+		role: "system",
+		content: [{ type: "text", text: opts.envText }],
+		output_config: { effort: opts.effort }
+	}
+	if (firstUserIdx === -1) {
+		messages.push(envMessage)
+		return
+	}
+	const firstUser = messages[firstUserIdx]
+	if (firstUser !== undefined && opts.gitReminder !== undefined) {
+		firstUser.content.unshift({ type: "text", text: opts.gitReminder })
+	}
+	messages.splice(firstUserIdx + 1, 0, envMessage)
 }
 
 async function* runOneClaudeRound(
@@ -115,9 +185,6 @@ async function* runOneClaudeRound(
 	session: ClaudeSession
 ): AsyncGenerator<ResponseStreamEvent, boolean> {
 	const queuedEvents: ResponseStreamEvent[] = []
-	const { thinking } = state.run
-	const effort =
-		thinking === "low" || thinking === "medium" || thinking === "high" || thinking === "max" ? thinking : "medium"
 	const response = await streamClaudeMessage({
 		auth: session.auth,
 		sessionId: state.run.conversationId,
@@ -125,44 +192,78 @@ async function* runOneClaudeRound(
 		system: session.system,
 		messages: session.messages,
 		tools: session.tools,
-		effort,
-		disableThinking: thinking === "none",
+		effort: session.effort,
+		disableThinking: state.run.thinking === "none",
 		signal: state.run.abortSignal,
 		fetchImpl: state.fetchImpl,
 		callbacks: createStreamCallbacks(queuedEvents, state.provider)
 	})
 	yield* queuedEvents
 	addResponseUsage(state.totalUsage, response.usage)
-	session.messages.push({ role: "assistant", content: response.content })
+	const normalizedContent = normalizeToolUseDefaults(response.content)
+	session.messages.push({ role: "assistant", content: normalizedContent })
 
-	const toolUses = response.content.filter((block): block is ClaudeToolUseBlock => block.type === "tool_use")
+	const toolUses = normalizedContent.filter((block): block is ClaudeToolUseBlock => block.type === "tool_use")
 	if (toolUses.length === 0) {
 		return false
 	}
+
+	const hasVisibleText = normalizedContent.some((block) => block.type === "text" && block.text.trim().length > 0)
+	session.silentToolRounds = hasVisibleText ? 0 : session.silentToolRounds + 1
+
 	const resultBlocks: ClaudeToolResultBlock[] = []
 	for (const call of toolUses) {
 		const result = yield* emitToolCallExecution(
 			{ callId: call.id, name: call.name, arguments: JSON.stringify(call.input) },
 			state.provider,
-			() => executeClaudeTool({ name: call.name, input: call.input }, state.run.virtualEnv, state.tasks)
+			() =>
+				executeClaudeTool(
+					{ name: call.name, input: call.input },
+					{ env: state.run.virtualEnv, tasks: state.tasks, session: session.toolSession }
+				)
 		)
-		resultBlocks.push({
-			type: "tool_result",
-			tool_use_id: call.id,
-			content: result.output,
-			is_error: result.isError
-		})
+		resultBlocks.push(buildToolResultBlock(call, result))
 	}
 	session.messages.push({ role: "user", content: resultBlocks })
+
+	const dirUpdate = consumeWorkingDirectoryUpdate(session.toolSession)
+	if (dirUpdate !== undefined) {
+		session.messages.push({
+			role: "system",
+			content: [{ type: "text", text: formatWorkingDirectoryUpdate(dirUpdate.prev, dirUpdate.next) }]
+		})
+	}
+	if (session.silentToolRounds > 0 && session.silentToolRounds % SILENT_TOOL_ROUND_NUDGE_INTERVAL === 0) {
+		session.messages.push({
+			role: "system",
+			content: [{ type: "text", text: USER_UPDATE_NUDGE }]
+		})
+	}
 	return true
 }
 
 async function* runClaudeRounds(state: ClaudeRunState): AsyncGenerator<ResponseStreamEvent, "completed" | "cancelled"> {
+	const effort = resolveClaudeEffort(state.run.thinking)
+	const [auth, gitInfo] = await Promise.all([
+		resolveClaudeCredential(state.run.credential, state.fetchImpl),
+		buildGitStatusReminder(state.run.virtualEnv)
+	])
+	const messages = historyToClaudeMessages(state.run.history)
+	const envText = buildClaudeEnvironmentMessage({
+		workspaceDir: state.run.virtualEnv.rootDir,
+		isGitRepo: gitInfo.isGitRepo,
+		model: state.model
+	})
+	attachInitialContextMessages(messages, { gitReminder: gitInfo.reminder, envText, effort })
+
 	const session: ClaudeSession = {
-		auth: await resolveClaudeCredential(state.run.credential, state.fetchImpl),
-		system: buildClaudeSystemBlocks(state.run.virtualEnv.rootDir),
-		tools: getNativeClaudeTools(),
-		messages: historyToClaudeMessages(state.run.history)
+		auth,
+		system: buildClaudeSystemBlocks(state.model),
+		tools: getNativeClaudeTools(state.model),
+		messages,
+		toolSession: createClaudeToolSession(state.run.virtualEnv.rootDir),
+		effort,
+		silentToolRounds: 0
 	}
 	for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
 		if (state.run.abortSignal.aborted) {
