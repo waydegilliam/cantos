@@ -1,0 +1,21 @@
+services:
+    postgres:
+        image: postgres:18-alpine
+        container_name: cantos-postgres
+        restart: unless-stopped
+        environment:
+            POSTGRES_USER: ${POSTGRES_USER:-cantos}
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cantos}
+            POSTGRES_DB: ${POSTGRES_DB:-cantos}
+        ports:
+            - "${POSTGRES_PORT:-5432}:5432"
+        volumes:
+            - postgres_data:/var/lib/postgresql
+        healthcheck:
+            test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cantos} -d ${POSTGRES_DB:-cantos}"]
+            interval: 5s
+            timeout: 5s
+            retries: 5
+
+volumes:
+    postgres_data:

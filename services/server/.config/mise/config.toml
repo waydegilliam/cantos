@@ -1,0 +1,19 @@
+[tasks.dev]
+description = "Run the singleplayer API server"
+run = "pnpm run dev"
+
+[tasks.start]
+description = "Start the singleplayer API server"
+run = "pnpm run start"
+
+[tasks."postgres:migrate"]
+description = "Apply Drizzle migrations to Postgres"
+run = "pnpm run postgres:migrate"
+
+[tasks."postgres:generate"]
+description = "Generate a new Drizzle migration"
+run = "pnpm run postgres:generate"
+
+[tasks."postgres:push"]
+description = "Push Drizzle schema directly to Postgres"
+run = "pnpm run postgres:push"
