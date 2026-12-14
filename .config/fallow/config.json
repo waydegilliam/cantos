@@ -1,7 +1,7 @@
 {
 	"$schema": "../../node_modules/fallow/schema.json",
 	"ignorePatterns": ["apps/macos"],
-	"supportEntry": [".config/oxlint/*.ts"],
+	"supportEntry": [".config/oxlint/*.ts", "scripts/upstream/*.ts"],
 	"ignoreDependencies": ["eslint-plugin-better-tailwindcss", "fallow", "oxfmt", "oxlint", "oxlint-tsgolint"],
 	"rules": {
 		"unused-dev-dependencies": "error",

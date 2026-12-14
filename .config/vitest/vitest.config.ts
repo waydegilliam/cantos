@@ -30,6 +30,16 @@ const projects: TestProjectConfiguration[] = [
 	definePackageProject({
 		name: "web",
 		root: "apps/web"
+	}),
+	defineProject({
+		resolve: { tsconfigPaths: true },
+		test: {
+			name: "scripts",
+			root: "scripts",
+			env: { TZ: "UTC" },
+			environment: "node",
+			include: ["**/*.test.ts"]
+		}
 	})
 ]
 
