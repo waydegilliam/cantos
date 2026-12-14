@@ -3,9 +3,9 @@
 Emulated **Claude Code** TypeScript harness adapter implementing `@cantos/core`'s `HarnessAdapter` contract over
 `HarnessToolEnvironment`.
 
-- **Pinned upstream CLI:** `@anthropic-ai/claude-code@2.1.346` (`prompts/upstream.json`, `prompts/bash-first.json`,
-  `tools/upstream.json`)
-- **Default model:** `claude-opus-5-5`
+- **Pinned upstream CLI:** `@anthropic-ai/claude-code@2.1.346` (`prompts/upstream.json`, `prompts/model-systems.json`,
+  `prompts/bash-first.json`, `tools/upstream.json`)
+- **Models:** `claude-opus-5-5` (default), `claude-fable-5-2`, `claude-sonnet-5-5`, `claude-haiku-5-5`
 - **Unified contract:** Consumes and emits Cantos Responses-API `ConversationItem[]` and `ResponseStreamEvent`s
   (including cross-provider history from Codex).
 

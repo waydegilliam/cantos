@@ -10,11 +10,13 @@ const CURL_UNTRUSTED_LINE = "In `curl`, send untrusted values with `--form-strin
 const USER_UPDATE_NUDGE =
 	"The user hasn't heard from you in a while. As you continue, keep them updated when there's something to tell — a finding, a change of plan."
 const GIT_STATUS_LIMIT = 2000
+const TOTAL_TOKENS_REMINDER = "<total_tokens>15000000 tokens left</total_tokens>"
 
-const MODEL_DESCRIPTIONS: Readonly<Record<string, { name: string; cutoff: string }>> = {
+const MODEL_DESCRIPTIONS: Readonly<Record<string, { name: string; cutoff: string; totalTokensReminder?: boolean }>> = {
 	"claude-opus-5-5": { name: "Opus 5.5", cutoff: "June 2026" },
+	"claude-fable-5-2": { name: "Fable 5.2", cutoff: "June 2026" },
 	"claude-sonnet-5-5": { name: "Sonnet 5.5", cutoff: "June 2026" },
-	"claude-haiku-5-5": { name: "Haiku 5.5", cutoff: "June 2026" }
+	"claude-haiku-5-5": { name: "Haiku 5.5", cutoff: "June 2026", totalTokensReminder: true }
 }
 
 interface ClaudeEnvironmentOptions {
@@ -62,6 +64,9 @@ function buildClaudeEnvironmentMessage(opts: ClaudeEnvironmentOptions): string {
 		` - ${CURL_UNTRUSTED_LINE}`
 	]
 	const sections = [lines.join("\n"), formatModelIdentityLine(opts.model)]
+	if (MODEL_DESCRIPTIONS[opts.model]?.totalTokensReminder === true) {
+		sections.push(TOTAL_TOKENS_REMINDER)
+	}
 	const bypassSteer = getBashFirstSteer(opts.model)
 	if (bypassSteer !== undefined) {
 		sections.push(bypassSteer)

@@ -2,6 +2,7 @@ import { createClaudeHarnessAdapter } from "#/adapter.ts"
 import { resolveClaudeCredential } from "#/client/auth.ts"
 import { canonicalStringify, CLAUDE_IDENTITY, encodeSubscriptionWireBody } from "#/client/subscription-wire.ts"
 import { xxh64 } from "#/client/xxh64.ts"
+import { buildClaudeEnvironmentMessage } from "#/environment.ts"
 import { buildClaudeSystemBlocks } from "#/prompts.ts"
 import {
 	consumeWorkingDirectoryUpdate,
@@ -17,7 +18,13 @@ import { dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { z } from "zod"
 
-import { type HarnessRunContext, type HarnessToolEnvironment, ResponseStreamEvent } from "@cantos/core"
+import {
+	type HarnessRunContext,
+	type HarnessToolEnvironment,
+	MODEL_DEFAULTS,
+	ModelId,
+	ResponseStreamEvent
+} from "@cantos/core"
 import { BackgroundTaskRegistry } from "@cantos/harness-runtime"
 
 const PKG_ROOT = dirname(import.meta.dirname)
@@ -78,6 +85,7 @@ describe("Claude upstream artifact integrity", () => {
 		expect(manifest.version).toBe("2.1.346")
 		expect(manifest.artifacts.map((entry) => entry.path)).toEqual([
 			"prompts/claude-code-system.json",
+			"prompts/model-systems.json",
 			"prompts/bash-first.json",
 			"tools/upstream.json"
 		])
@@ -87,8 +95,12 @@ describe("Claude upstream artifact integrity", () => {
 			expect(digest).toBe(artifact.sha256)
 		}
 
+		expect(MODEL_DEFAULTS.claude).toContain("claude-fable-5-2")
+		expect(ModelId.parse("claude-fable-5-2")).toBe("claude-fable-5-2")
+
 		const opusDarwinTools = getNativeClaudeTools("claude-opus-5-5", "darwin")
 		const opusLinuxTools = getNativeClaudeTools("claude-opus-5-5", "linux")
+		const fableLinuxTools = getNativeClaudeTools("claude-fable-5-2", "linux")
 		const sonnetLinuxTools = getNativeClaudeTools("claude-sonnet-5-5", "linux")
 		expect(opusDarwinTools.map((tool) => tool.name)).toEqual(["Bash", "Edit", "Read", "Write"])
 		expect(opusDarwinTools[0]?.description).not.toContain("Avoid using this tool to run `cat`")
@@ -97,14 +109,38 @@ describe("Claude upstream artifact integrity", () => {
 		expect(opusLinuxTools[0]?.description).not.toContain("Avoid using this tool to run `cat`")
 		expect(opusLinuxTools[0]?.description).not.toContain("This tool runs macOS's /bin/bash (version 3.2)")
 		expect(opusLinuxTools[0]?.description).not.toContain("~/Library/Containers")
+		expect(fableLinuxTools[0]?.description).toContain("Avoid using this tool to run `cat`")
 		expect(sonnetLinuxTools[0]?.description).toContain("Avoid using this tool to run `cat`")
 
 		const opusSystem = buildClaudeSystemBlocks("claude-opus-5-5")
+		const fableSystem = buildClaudeSystemBlocks("claude-fable-5-2")
 		const sonnetSystem = buildClaudeSystemBlocks("claude-sonnet-5-5")
+		const haikuSystem = buildClaudeSystemBlocks("claude-haiku-5-5")
 		expect(opusSystem).toHaveLength(2)
+		expect(fableSystem).toHaveLength(2)
 		expect(sonnetSystem).toHaveLength(2)
+		expect(haikuSystem).toHaveLength(2)
 		expect(opusSystem[1]?.text).toContain("Do build original games,")
 		expect(sonnetSystem[1]?.text).not.toContain("Do build original games,")
+		expect(fableSystem[1]?.text).toContain("This iteration of Claude is Claude Fable 5.2")
+		expect(fableSystem[1]?.text).toContain("# Finishing work")
+		expect(haikuSystem[1]?.text).toContain("<total_tokens>15000000 tokens left</total_tokens>")
+
+		const fableEnv = buildClaudeEnvironmentMessage({
+			workspaceDir: "/workspace",
+			isGitRepo: true,
+			model: "claude-fable-5-2"
+		})
+		expect(fableEnv).toContain(
+			"You are powered by the model named Fable 5.2. The exact model ID is claude-fable-5-2. Assistant knowledge cutoff is June 2026."
+		)
+		expect(fableEnv).not.toContain("While bypass permissions mode is active:")
+		const haikuEnv = buildClaudeEnvironmentMessage({
+			workspaceDir: "/workspace",
+			isGitRepo: true,
+			model: "claude-haiku-5-5"
+		})
+		expect(haikuEnv).toContain("<total_tokens>15000000 tokens left</total_tokens>")
 	})
 })
 

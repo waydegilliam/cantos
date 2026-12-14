@@ -4,8 +4,8 @@ import { join } from "node:path"
 import { z } from "zod"
 
 const SYSTEM_JSON_PATH = join(import.meta.dirname, "../prompts/claude-code-system.json")
+const MODEL_SYSTEMS_JSON_PATH = join(import.meta.dirname, "../prompts/model-systems.json")
 const BASH_FIRST_JSON_PATH = join(import.meta.dirname, "../prompts/bash-first.json")
-const OPUS_5_5_PARAGRAPH = "\n\nDo build original games,"
 
 const SystemBlockSchema = z.object({
 	type: z.literal("text"),
@@ -16,6 +16,8 @@ const SystemBlockSchema = z.object({
 		})
 		.optional()
 })
+
+const ModelSystemsSchema = z.record(z.string(), z.array(SystemBlockSchema))
 
 const BashFirstSchema = z.object({
 	bypass: z.string(),
@@ -30,7 +32,11 @@ const BashFirstSchema = z.object({
 
 type BashFirstConfig = z.infer<typeof BashFirstSchema>
 
-const cache: { systemBlocks?: SystemBlock[]; bashFirst?: BashFirstConfig } = {}
+const cache: {
+	systemBlocks?: SystemBlock[]
+	modelSystems?: Record<string, SystemBlock[]>
+	bashFirst?: BashFirstConfig
+} = {}
 
 function matchesModelId(model: string, prefix: string): boolean {
 	if (model === prefix) {
@@ -41,16 +47,6 @@ function matchesModelId(model: string, prefix: string): boolean {
 	}
 	const suffix = model.slice(prefix.length + 1)
 	return /^\d{8}$/u.test(suffix)
-}
-
-function stripParagraphStartingWith(text: string, marker: string): string {
-	const start = text.indexOf(marker)
-	if (start === -1) {
-		return text
-	}
-	const nextBreak = text.indexOf("\n\n", start + 2)
-	const end = nextBreak === -1 ? text.length : nextBreak
-	return `${text.slice(0, start)}${text.slice(end)}`
 }
 
 /** Loads and caches the pinned upstream bash-first bypass configuration. */
@@ -69,18 +65,23 @@ function getBashFirstSteer(model: string): string | undefined {
 /**
  * Builds the pinned static Claude Code system prompt blocks for `model`.
  *
- * Keeps the static `system` array identical to upstream Claude Code (moving
- * dynamic `# Environment` details into a mid-conversation `role: "system"`
- * message) and omits the Opus-5.5-only trailing paragraph for other models.
+ * Keeps the static `system` array byte-for-byte identical to upstream Claude Code
+ * across every supported Claude 5 model (Opus 5.5, Fable 5.2, Sonnet 5.5, Haiku 5.5),
+ * moving dynamic `# Environment` details into a mid-conversation `role: "system"` message.
  */
 function buildClaudeSystemBlocks(model = "claude-opus-5-5"): SystemBlock[] {
 	cache.systemBlocks ??= z.array(SystemBlockSchema).parse(JSON.parse(readFileSync(SYSTEM_JSON_PATH, "utf8")))
-	const blocks = structuredClone(cache.systemBlocks)
-	const last = blocks.at(-1)
-	if (last !== undefined && !matchesModelId(model, "claude-opus-5-5")) {
-		last.text = stripParagraphStartingWith(last.text, OPUS_5_5_PARAGRAPH)
+	cache.modelSystems ??= ModelSystemsSchema.parse(JSON.parse(readFileSync(MODEL_SYSTEMS_JSON_PATH, "utf8")))
+	if (matchesModelId(model, "claude-opus-5-5")) {
+		return structuredClone(cache.systemBlocks)
 	}
-	return blocks
+	for (const [id, blocks] of Object.entries(cache.modelSystems)) {
+		if (matchesModelId(model, id)) {
+			return structuredClone(blocks)
+		}
+	}
+	const fallback = cache.modelSystems["claude-sonnet-5-5"]
+	return structuredClone(fallback ?? cache.systemBlocks)
 }
 
 export { buildClaudeSystemBlocks, getBashFirstConfig, getBashFirstSteer }

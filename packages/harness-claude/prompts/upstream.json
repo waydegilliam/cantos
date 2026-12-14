@@ -27,7 +27,9 @@
   },
   "bash_first_models": [
     "claude-opus-5-5",
-    "claude-sonnet-5-5"
+    "claude-fable-5-2",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5"
   ],
   "tool_profiles": {
     "Bash": "full",
@@ -44,6 +46,10 @@
     {
       "path": "prompts/claude-code-system.json",
       "sha256": "8ab2169f60eac1cd84111d0ec37627d27bb97e476d5e7b4e304c4fc7ee94b9ae"
+    },
+    {
+      "path": "prompts/model-systems.json",
+      "sha256": "51e38c93f1a7ecebf99b22e80e1a0d723aafb71f73fbfbe2573cb817593c747a"
     },
     {
       "path": "prompts/bash-first.json",
