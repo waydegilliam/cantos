@@ -39,22 +39,6 @@ jobs:
             - name: Build web app
               run: pnpm --filter @cantos/web build
 
-    upstream-claude:
-        name: Upstream Request Parity (Claude)
-        runs-on: ubuntu-latest
-        steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-            - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-              with:
-                  working_directory: packages/harness-claude
-
-            - name: Install dependencies
-              run: pnpm install --frozen-lockfile
-
-            - name: Run live Claude upstream request parity tests
-              run: mise run //packages/harness-claude:upstream:request-parity:live
-
     swift:
         name: Swift (macOS)
         runs-on: macos-15

@@ -54,17 +54,19 @@ Every wire-level divergence from real `claude` `2.1.346` is tracked in
 enforced bidirectionally in [`tests/request-parity.test.ts`](tests/request-parity.test.ts):
 
 - Any **undocumented**, **changed**, or **stale** header, parameter, system-block, tool-schema, cache-marker, or message
-  difference fails `pnpm test`.
+  difference fails `pnpm test` (which CI runs offline on every PR and push via `mise run test:vitest`).
+- Live CLI capture and verification commands run **locally** when bumping `claude` in [`mise.toml`](mise.toml) or
+  refreshing fixtures and vendored artifacts.
 
 ```bash
-# Offline request parity tests (zero network, no CLI or credentials needed)
+# Offline request parity tests (runs in CI via `pnpm test`; zero network, no CLI or credentials needed)
 mise run //packages/harness-claude:upstream:request-parity
 
-# Live end-to-end parity & artifact check against the Mise-pinned `claude` binary (localhost stub + dummy key)
+# Local live end-to-end parity & artifact check against the Mise-pinned `claude` binary (localhost stub + dummy key)
 mise run //packages/harness-claude:upstream:request-parity:live
 mise run //packages/harness-claude:upstream:verify
 
-# Refresh upstream/requests.json and prompts/tools after bumping `claude` in packages/harness-claude/mise.toml
+# Local capture & refresh after bumping `claude` in packages/harness-claude/mise.toml
 mise run //packages/harness-claude:upstream:capture
 mise run //packages/harness-claude:upstream:refresh-artifacts
 ```
